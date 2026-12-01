@@ -1,3 +1,4 @@
+import { browserStorage } from "~/utils/browserState";
 import { db } from "../db";
 import { init } from "../sync/storage";
 
@@ -27,7 +28,7 @@ const listeners: Array<(state: PublicExportState) => void> = [];
 
 function load(): PublicExportPersistedState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = browserStorage()?.getItem(STORAGE_KEY);
     if (raw) return { enabled: false, dirty: false, ...JSON.parse(raw) };
   } catch {
     // ignore
@@ -37,7 +38,7 @@ function load(): PublicExportPersistedState {
 
 function save(state: PublicExportPersistedState): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    browserStorage()?.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // ignore
   }

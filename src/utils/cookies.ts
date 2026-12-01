@@ -1,3 +1,4 @@
+import { browserCookies, browserStorage } from "~/utils/browserState";
 import React from "react";
 
 // Cookie-based theme management
@@ -26,7 +27,7 @@ export const SYNC_INTERVAL_OPTIONS = [
 
 export const getSyncIntervalFromCookie = (): number => {
   if (typeof document === "undefined") return DEFAULT_SYNC_INTERVAL_MS;
-  const cookie = document.cookie.split(";").find((c) =>
+  const cookie = browserCookies.value.split(";").find((c) =>
     c.trim().startsWith(`${SYNC_INTERVAL_COOKIE_NAME}=`)
   );
   if (cookie) {
@@ -40,14 +41,14 @@ export const setSyncIntervalInCookie = (ms: number): void => {
   if (typeof document === "undefined") return;
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
-  document.cookie = `${SYNC_INTERVAL_COOKIE_NAME}=${ms}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${SYNC_INTERVAL_COOKIE_NAME}=${ms}; expires=${expires.toUTCString()}; path=/`;
 };
 
 export const setSyncEnabledCookie = (enabled: boolean): void => {
   if (typeof document === "undefined") return;
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
-  document.cookie = `${SYNC_ENABLED_COOKIE_NAME}=${enabled}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${SYNC_ENABLED_COOKIE_NAME}=${enabled}; expires=${expires.toUTCString()}; path=/`;
   window.dispatchEvent(new CustomEvent(SYNC_SETTING_EVENT, { detail: { enabled } }));
 };
 export const SUMMARY_PROMPT_COOKIE_NAME = "savr-summary-prompt";
@@ -108,7 +109,7 @@ export const useSystemThemeListener = () => {
 export const getThemeFromCookie = (): ThemeMode => {
   if (typeof document === "undefined") return "light";
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const themeCookie = cookies.find((cookie) => cookie.trim().startsWith(`${THEME_COOKIE_NAME}=`));
 
   if (themeCookie) {
@@ -125,7 +126,7 @@ export const getThemeFromCookie = (): ThemeMode => {
 export const getFontSizeFromCookie = (): number => {
   if (typeof document === "undefined") return 16;
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const fontSizeCookie = cookies.find((cookie) =>
     cookie.trim().startsWith(`${FONT_SIZE_COOKIE_NAME}=`)
   );
@@ -151,7 +152,7 @@ export const getFontSizeFromCookie = (): number => {
 export const getTelemetryEnabledFromCookie = (): boolean => {
   if (typeof document === "undefined") return true;
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const cookie = cookies.find((c) => c.trim().startsWith(`${TELEMETRY_ENABLED_COOKIE_NAME}=`));
 
   if (cookie) {
@@ -167,7 +168,7 @@ export const setTelemetryEnabledInCookie = (enabled: boolean): void => {
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
 
-  document.cookie = `${TELEMETRY_ENABLED_COOKIE_NAME}=${enabled}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${TELEMETRY_ENABLED_COOKIE_NAME}=${enabled}; expires=${expires.toUTCString()}; path=/`;
 };
 
 export type FontFamily = "sans" | "serif" | "humanist" | "mono";
@@ -182,7 +183,7 @@ export const FONT_FAMILY_OPTIONS: { value: FontFamily; label: string; css: strin
 export const getFontFamilyFromCookie = (): FontFamily => {
   if (typeof document === "undefined") return "sans";
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const cookie = cookies.find((c) => c.trim().startsWith(`${FONT_FAMILY_COOKIE_NAME}=`));
   if (cookie) {
     const value = cookie.split("=")[1].trim() as FontFamily;
@@ -195,7 +196,7 @@ export const setFontFamilyInCookie = (font: FontFamily): void => {
   if (typeof document === "undefined") return;
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
-  document.cookie = `${FONT_FAMILY_COOKIE_NAME}=${font}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${FONT_FAMILY_COOKIE_NAME}=${font}; expires=${expires.toUTCString()}; path=/`;
 };
 
 // Set font size in cookie
@@ -209,7 +210,7 @@ export const setFontSizeInCookie = (fontSize: number): void => {
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
 
-  document.cookie = `${FONT_SIZE_COOKIE_NAME}=${clampedSize}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${FONT_SIZE_COOKIE_NAME}=${clampedSize}; expires=${expires.toUTCString()}; path=/`;
 };
 
 // Set theme in cookie
@@ -220,7 +221,7 @@ export const setThemeInCookie = (theme: ThemeMode): void => {
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
 
-  document.cookie = `${THEME_COOKIE_NAME}=${theme}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${THEME_COOKIE_NAME}=${theme}; expires=${expires.toUTCString()}; path=/`;
 };
 
 // Toggle theme (cycles: light -> dark -> system -> light)
@@ -250,7 +251,7 @@ export const toggleTheme = (): ThemeMode => {
 export const getHeaderHidingFromCookie = (): boolean => {
   if (typeof document === "undefined") return false;
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const headerHidingCookie = cookies.find((cookie) =>
     cookie.trim().startsWith(`${HEADER_HIDING_COOKIE_NAME}=`)
   );
@@ -271,14 +272,14 @@ export const setHeaderHidingInCookie = (enabled: boolean): void => {
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
 
-  document.cookie = `${HEADER_HIDING_COOKIE_NAME}=${enabled}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${HEADER_HIDING_COOKIE_NAME}=${enabled}; expires=${expires.toUTCString()}; path=/`;
 };
 
 // Get after external save preference from cookie
 export const getAfterExternalSaveFromCookie = (): AfterExternalSaveAction => {
   if (typeof document === "undefined") return AFTER_EXTERNAL_SAVE_ACTIONS.SHOW_LIST; // Default to show list
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const afterExternalSaveCookie = cookies.find((cookie) =>
     cookie.trim().startsWith(`${AFTER_EXTERNAL_SAVE_COOKIE_NAME}=`)
   );
@@ -305,14 +306,14 @@ export const setAfterExternalSaveInCookie = (value: AfterExternalSaveAction): vo
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
 
-  document.cookie = `${AFTER_EXTERNAL_SAVE_COOKIE_NAME}=${value}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${AFTER_EXTERNAL_SAVE_COOKIE_NAME}=${value}; expires=${expires.toUTCString()}; path=/`;
 };
 
 // Get summary prompt from cookie (returns null if not set, meaning use default)
 export const getSummaryPromptFromCookie = (): string | null => {
   if (typeof document === "undefined") return null;
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const summaryPromptCookie = cookies.find((cookie) =>
     cookie.trim().startsWith(`${SUMMARY_PROMPT_COOKIE_NAME}=`)
   );
@@ -337,10 +338,10 @@ export const setSummaryPromptInCookie = (prompt: string | null): void => {
 
   if (prompt && prompt.trim()) {
     // Encode the prompt to handle special characters
-    document.cookie = `${SUMMARY_PROMPT_COOKIE_NAME}=${encodeURIComponent(prompt.trim())}; expires=${expires.toUTCString()}; path=/`;
+    browserCookies.value = `${SUMMARY_PROMPT_COOKIE_NAME}=${encodeURIComponent(prompt.trim())}; expires=${expires.toUTCString()}; path=/`;
   } else {
     // Remove cookie if value is null or empty
-    document.cookie = `${SUMMARY_PROMPT_COOKIE_NAME}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+    browserCookies.value = `${SUMMARY_PROMPT_COOKIE_NAME}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
   }
 };
 
@@ -348,7 +349,7 @@ export const setSummaryPromptInCookie = (prompt: string | null): void => {
 export const getSummarizationEnabledFromCookie = (): boolean => {
   if (typeof document === "undefined") return false;
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const summarizationEnabledCookie = cookies.find((cookie) =>
     cookie.trim().startsWith(`${SUMMARIZATION_ENABLED_COOKIE_NAME}=`)
   );
@@ -369,14 +370,14 @@ export const setSummarizationEnabledInCookie = (enabled: boolean): void => {
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
 
-  document.cookie = `${SUMMARIZATION_ENABLED_COOKIE_NAME}=${enabled}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${SUMMARIZATION_ENABLED_COOKIE_NAME}=${enabled}; expires=${expires.toUTCString()}; path=/`;
 };
 
 // Get summary provider from cookie (defaults to "groq")
 export const getSummaryProviderFromCookie = (): string => {
   if (typeof document === "undefined") return "groq";
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const providerCookie = cookies.find((cookie) =>
     cookie.trim().startsWith(`${SUMMARY_PROVIDER_COOKIE_NAME}=`)
   );
@@ -396,7 +397,7 @@ export const setSummaryProviderInCookie = (provider: string): void => {
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
 
-  document.cookie = `${SUMMARY_PROVIDER_COOKIE_NAME}=${provider}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${SUMMARY_PROVIDER_COOKIE_NAME}=${provider}; expires=${expires.toUTCString()}; path=/`;
 };
 
 // Summary model is remembered per provider (a model id only means something
@@ -404,9 +405,9 @@ export const setSummaryProviderInCookie = (provider: string): void => {
 const SUMMARY_MODELS_STORAGE_KEY = "savr-summary-models";
 
 const getModelsFromStorage = (): Record<string, string> => {
-  if (typeof localStorage === "undefined") return {};
+  if (typeof browserStorage() === "undefined") return {};
   try {
-    const raw = localStorage.getItem(SUMMARY_MODELS_STORAGE_KEY);
+    const raw = browserStorage()?.getItem(SUMMARY_MODELS_STORAGE_KEY);
     return raw ? (JSON.parse(raw) as Record<string, string>) : {};
   } catch {
     return {};
@@ -417,7 +418,7 @@ const getModelsFromStorage = (): Record<string, string> => {
 // whichever provider was selected at the time.
 const getLegacyModelCookie = (): string => {
   if (typeof document === "undefined") return "";
-  const modelCookie = document.cookie
+  const modelCookie = browserCookies.value
     .split(";")
     .find((cookie) => cookie.trim().startsWith(`${SUMMARY_MODEL_COOKIE_NAME}=`));
   return modelCookie?.split("=")[1]?.trim() ?? "";
@@ -432,21 +433,21 @@ export const getSummaryModelForProvider = (provider: string): string => {
 
 // Save the model for a provider
 export const setSummaryModelForProvider = (provider: string, model: string): void => {
-  if (typeof localStorage === "undefined") return;
+  if (typeof browserStorage() === "undefined") return;
   const models = getModelsFromStorage();
   if (model) {
     models[provider] = model;
   } else {
     delete models[provider];
   }
-  localStorage.setItem(SUMMARY_MODELS_STORAGE_KEY, JSON.stringify(models));
+  browserStorage()?.setItem(SUMMARY_MODELS_STORAGE_KEY, JSON.stringify(models));
 };
 
 // Get custom/local base URL from cookie (used only by the "custom" provider)
 export const getSummaryCustomBaseUrlFromCookie = (): string => {
   if (typeof document === "undefined") return "";
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const urlCookie = cookies.find((cookie) =>
     cookie.trim().startsWith(`${SUMMARY_CUSTOM_BASE_URL_COOKIE_NAME}=`)
   );
@@ -466,15 +467,15 @@ export const setSummaryCustomBaseUrlInCookie = (url: string): void => {
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
 
-  document.cookie = `${SUMMARY_CUSTOM_BASE_URL_COOKIE_NAME}=${encodeURIComponent(url)}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${SUMMARY_CUSTOM_BASE_URL_COOKIE_NAME}=${encodeURIComponent(url)}; expires=${expires.toUTCString()}; path=/`;
 };
 
 const SUMMARY_API_KEYS_STORAGE_KEY = SUMMARY_API_KEYS_COOKIE_NAME;
 
 const getApiKeysFromStorage = (): Record<string, string> => {
-  if (typeof localStorage === "undefined") return {};
+  if (typeof browserStorage() === "undefined") return {};
   try {
-    const raw = localStorage.getItem(SUMMARY_API_KEYS_STORAGE_KEY);
+    const raw = browserStorage()?.getItem(SUMMARY_API_KEYS_STORAGE_KEY);
     return raw ? (JSON.parse(raw) as Record<string, string>) : {};
   } catch {
     return {};
@@ -482,8 +483,8 @@ const getApiKeysFromStorage = (): Record<string, string> => {
 };
 
 const setApiKeysInStorage = (keys: Record<string, string>): void => {
-  if (typeof localStorage === "undefined") return;
-  localStorage.setItem(SUMMARY_API_KEYS_STORAGE_KEY, JSON.stringify(keys));
+  if (typeof browserStorage() === "undefined") return;
+  browserStorage()?.setItem(SUMMARY_API_KEYS_STORAGE_KEY, JSON.stringify(keys));
 };
 
 // Get single API key for a provider
@@ -523,7 +524,7 @@ const DEFAULT_SUMMARY_SETTINGS_COOKIE: SummarySettingsCookie = {
 export const getSummarySettingsFromCookie = (): SummarySettingsCookie => {
   if (typeof document === "undefined") return DEFAULT_SUMMARY_SETTINGS_COOKIE;
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const settingsCookie = cookies.find((cookie) =>
     cookie.trim().startsWith(`${SUMMARY_SETTINGS_COOKIE_NAME}=`)
   );
@@ -552,7 +553,7 @@ export const setSummarySettingsInCookie = (settings: Partial<SummarySettingsCook
   const currentSettings = getSummarySettingsFromCookie();
   const newSettings = { ...currentSettings, ...settings };
 
-  document.cookie = `${SUMMARY_SETTINGS_COOKIE_NAME}=${encodeURIComponent(JSON.stringify(newSettings))}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${SUMMARY_SETTINGS_COOKIE_NAME}=${encodeURIComponent(JSON.stringify(newSettings))}; expires=${expires.toUTCString()}; path=/`;
 };
 
 // Get the user-chosen UI language from the cookie (null when never chosen,
@@ -560,7 +561,7 @@ export const setSummarySettingsInCookie = (settings: Partial<SummarySettingsCook
 export const getLanguageFromCookie = (): string | null => {
   if (typeof document === "undefined") return null;
 
-  const cookies = document.cookie.split(";");
+  const cookies = browserCookies.value.split(";");
   const cookie = cookies.find((c) => c.trim().startsWith(`${LANGUAGE_COOKIE_NAME}=`));
 
   return cookie ? cookie.split("=")[1].trim() : null;
@@ -573,5 +574,5 @@ export const setLanguageInCookie = (language: string): void => {
   const expires = new Date();
   expires.setFullYear(expires.getFullYear() + 1);
 
-  document.cookie = `${LANGUAGE_COOKIE_NAME}=${language}; expires=${expires.toUTCString()}; path=/`;
+  browserCookies.value = `${LANGUAGE_COOKIE_NAME}=${language}; expires=${expires.toUTCString()}; path=/`;
 };

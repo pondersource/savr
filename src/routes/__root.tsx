@@ -1,3 +1,4 @@
+import { atomicUI } from "~/utils/browserState";
 import { createRootRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 import * as React from "react";
@@ -147,8 +148,8 @@ function RootComponent() {
             <CssBaseline enableColorScheme />
             <Box sx={{ minHeight: "100vh", bgcolor: "background.default" }}>
               <Outlet />
-              <TanStackRouterDevtools position="bottom-left" />
-              <PWARegister />
+              {!atomicUI && <TanStackRouterDevtools position="bottom-left" />}
+              {!atomicUI && <PWARegister />}
             </Box>
           </ThemeProvider>
         </SyncStatusProvider>

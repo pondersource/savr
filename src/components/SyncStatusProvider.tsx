@@ -1,3 +1,4 @@
+import { browserCookies } from "~/utils/browserState";
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { isOnWiFi, onNetworkChange, isNetworkInfoSupported } from "~/utils/net/network";
 import { SYNC_ENABLED_COOKIE_NAME, SYNC_SETTING_EVENT } from "~/utils/cookies";
@@ -20,7 +21,7 @@ export function SyncStatusProvider({ children }: SyncStatusProviderProps) {
   const [isWiFi, setIsWiFi] = useState<boolean>(isOnWiFi());
   const [syncEnabled, setSyncEnabled] = useState<boolean>(() => {
     if (typeof document === "undefined") return true;
-    const syncCookie = document.cookie
+    const syncCookie = browserCookies.value
       .split("; ")
       .find((row) => row.startsWith(`${SYNC_ENABLED_COOKIE_NAME}=`));
     return syncCookie ? syncCookie.split("=")[1] === "true" : true;

@@ -26,6 +26,17 @@ jobs:
       - run: npm run build:prod
         env:
           VITE_CORS_PROXY: ""
+      - run: npm ci --prefix atomic
+      - run: npm run build:atomic
+      - name: Record Atomic bundle integrity
+        run: |
+          cd dist/atomic
+          sha256sum savr-0.2.0.js > savr-0.2.0.js.sha256
+          test "$(wc -c < savr-0.2.0.js)" -le 4194304
+      - uses: actions/upload-artifact@v4
+        with:
+          name: savr-atomic-view
+          path: dist/atomic/
       - uses: actions/checkout@v4
         with:
           repository: pondersource/remotestorage.js
@@ -53,7 +64,7 @@ jobs:
         run: |
           printf '%s\n' 'savr.pondersource.com' > dist/CNAME
           cp dist/index.html dist/404.html
-          cp -R atomic dist/
+          cp atomic/savr-0.1.0.js dist/atomic/
           touch dist/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

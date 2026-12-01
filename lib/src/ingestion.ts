@@ -1142,7 +1142,7 @@ export async function ingestUrl(
   // TODO: create error if fetch times out. this happens if you are offline
   let response: Response;
   try {
-    response = await fetchWithTimeout(url);
+    response = await fetchWithTimeout(url, 5000, true);
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
