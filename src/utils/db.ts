@@ -76,7 +76,10 @@ function createDatabase(dependencies?: ConstructorParameters<typeof Dexie>[1]): 
 
 let db = createDatabase();
 
-export function configureSessionDatabase(dependencies: ConstructorParameters<typeof Dexie>[1]): void {
+export function configureSessionDatabase(dependencies: typeof Dexie.dependencies): void {
+  // Dexie live queries also check the default dependencies independently of
+  // the database instance. Use the same safe, in-memory store in the iframe.
+  Object.assign(Dexie.dependencies, dependencies);
   db = createDatabase(dependencies);
 }
 

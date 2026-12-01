@@ -7,6 +7,7 @@ export function createRouter(history?: RouterHistory) {
   const router = createTanStackRouter({
     routeTree,
     history,
+    origin: history ? "https://savr.pondersource.com" : undefined,
     defaultPreload: "intent",
     defaultErrorComponent: DefaultCatchBoundary,
     defaultNotFoundComponent: () => <NotFound />,

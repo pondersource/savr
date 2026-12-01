@@ -27,7 +27,10 @@ const resource = (subject) => {
     subject,
     get: (key) => values[key],
     set: (key, value) => values[key] = value,
-    save: async () => articles.set(subject, values),
+    save: async () => {
+      articles.set(subject, values);
+      recordWrite();
+    },
     destroy: async () => articles.delete(subject),
   };
 };
@@ -39,11 +42,13 @@ const store = {
   newResource: async ({ parent, isA, propVals }) => {
     const subject = "row-" + ++nextId;
     articles.set(subject, { ...propVals, [property + "parent"]: parent, [property + "isA"]: isA });
-    parentWindow.postMessage({ type: "write", rows: Array.from(articles.values()) }, "*");
+    recordWrite();
     return resource(subject);
   },
 };
-const parentWindow = window.parent;
+function recordWrite() {
+  window.parent.postMessage({ type: "write", rows: Array.from(articles.values()) }, "*");
+}
 const data = document.querySelector("#source").textContent;
 try {
   const blob = URL.createObjectURL(new Blob([JSON.parse(data)], { type: "text/javascript" }));
@@ -56,7 +61,7 @@ try {
 }
 `;
 
-test("Savr opens its original reader through the hosted UI in an opaque iframe", async () => {
+test("Savr reads and archives a legacy article through the original UI in an opaque iframe", async () => {
   const browser = await chromium.launch({ executablePath: process.env.SAVR_CHROMIUM_PATH });
   try {
     const page = await browser.newPage({ locale: "en-US" });
@@ -81,6 +86,13 @@ test("Savr opens its original reader through the hosted UI in an opaque iframe",
     await expect(frame.locator("#remotestorage-widget")).toHaveCount(0);
     await frame.getByText("Previously saved article", { exact: true }).click();
     await expect(frame.getByText("The original saved body.", { exact: true })).toBeVisible();
+    await frame.getByRole("button", { name: "Archive", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => {
+      const row = window.savedRows?.[0];
+      if (!row) return null;
+      const encoded = row["https://atomicdata.dev/properties/description"];
+      return JSON.parse(encoded.slice("savr-article/v1:".length)).article.state;
+    })).toBe("archived");
     assert.deepEqual(violations, []);
   } finally {
     await browser.close();
