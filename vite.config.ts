@@ -48,7 +48,7 @@ function buildTranscriptBookmarklet(extractionSource: string): string {
 })();`;
 }
 
-const bookmarkletPlugin = {
+export const bookmarkletPlugin = {
   name: "minify-bookmarklet",
   enforce: "pre" as const,
   async load(id: string) {

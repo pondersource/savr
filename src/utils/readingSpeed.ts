@@ -1,3 +1,4 @@
+import { browserStorage } from "~/utils/browserState";
 import { useEffect, useState } from "react";
 import {
   DEFAULT_WPM,
@@ -22,9 +23,9 @@ export const READING_SPEED_STORAGE_KEY = "savr-reading-speed";
 export const READING_SPEED_EVENT = "savr:reading-speed-changed";
 
 export const getReadingSpeedState = (): ReadingSpeedState => {
-  if (typeof localStorage === "undefined") return initialReadingSpeedState();
+  if (typeof browserStorage() === "undefined") return initialReadingSpeedState();
   try {
-    const raw = localStorage.getItem(READING_SPEED_STORAGE_KEY);
+    const raw = browserStorage()?.getItem(READING_SPEED_STORAGE_KEY);
     if (!raw) return initialReadingSpeedState();
     const parsed = JSON.parse(raw);
     if (typeof parsed?.wpm === "number" && typeof parsed?.sampleCount === "number") {
@@ -39,8 +40,8 @@ export const getReadingSpeedState = (): ReadingSpeedState => {
 export const getReadingWpm = (): number => getReadingSpeedState().wpm;
 
 const setReadingSpeedState = (state: ReadingSpeedState): void => {
-  if (typeof localStorage !== "undefined") {
-    localStorage.setItem(READING_SPEED_STORAGE_KEY, JSON.stringify(state));
+  if (typeof browserStorage() !== "undefined") {
+    browserStorage()?.setItem(READING_SPEED_STORAGE_KEY, JSON.stringify(state));
   }
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(READING_SPEED_EVENT, { detail: state }));

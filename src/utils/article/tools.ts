@@ -1,3 +1,4 @@
+import { atomicUI } from "~/utils/browserState";
 import { Article } from "../../../lib/src/models";
 import BaseClient from "remotestoragejs/release/types/baseclient";
 import { db } from "../db";
@@ -150,7 +151,17 @@ export class FetchError extends Error {
   }
 }
 
-export async function fetchWithTimeout(url: string, timeoutMs: number = 5000): Promise<Response> {
+export async function fetchWithTimeout(url: string, timeoutMs: number = 5000, document = false): Promise<Response> {
+  if (atomicUI) {
+    if (!document || !atomicUI.fetchPublicDocument) {
+      throw new FetchError("Open Submit to paste text or upload a file in Atomic Drive.", { requestUrl: url });
+    }
+    const result = await atomicUI.fetchPublicDocument(url);
+    if (!result) throw new FetchError("Atomic Drive did not retrieve the article.", { requestUrl: url });
+
+    return new Response(result.text, { headers: { "content-type": "text/html; charset=utf-8" } });
+  }
+
   // When a proxy is set it uses a prefix style URL (path or query token, then
   // `?url=...`), so the target must be encoded; without one, fetch directly.
   const fetchUrl = buildProxiedUrl(url);

@@ -1,3 +1,4 @@
+import { browserCookies, browserStorage } from "~/utils/browserState";
 import {
   Box,
   Typography,
@@ -757,7 +758,7 @@ export default function DiagnosticsScreen() {
                     },
                     cookies: (() => {
                       const cookies: Record<string, string> = {};
-                      document.cookie.split(";").forEach((cookie) => {
+                      browserCookies.value.split(";").forEach((cookie) => {
                         const [name, value] = cookie.trim().split("=");
                         if (name && value) {
                           cookies[name] = decodeURIComponent(value);
@@ -768,12 +769,12 @@ export default function DiagnosticsScreen() {
                     localStorage: (() => {
                       const SENSITIVE_KEYS = /api.key|api_key|token|secret|password/i;
                       const items: Record<string, string> = {};
-                      for (let i = 0; i < localStorage.length; i++) {
-                        const key = localStorage.key(i);
+                      for (let i = 0; i < (browserStorage()?.length ?? 0); i++) {
+                        const key = browserStorage()?.key(i);
                         if (key) {
                           items[key] = SENSITIVE_KEYS.test(key)
                             ? "[redacted]"
-                            : (localStorage.getItem(key) || "");
+                            : (browserStorage()?.getItem(key) || "");
                         }
                       }
                       return items;

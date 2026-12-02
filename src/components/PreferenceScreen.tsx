@@ -1,3 +1,4 @@
+import { atomicUI, browserCookies, launchInfo } from "~/utils/browserState";
 import React, { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -301,7 +302,7 @@ export default function PreferencesScreen() {
     }
 
     // Load sync setting from cookies
-    const syncCookie = document.cookie
+    const syncCookie = browserCookies.value
       .split("; ")
       .find((row) => row.startsWith(`${SYNC_ENABLED_COOKIE_NAME}=`));
     if (syncCookie) {
@@ -346,6 +347,10 @@ export default function PreferencesScreen() {
   // Set the javascript: URL directly on the DOM element
   React.useEffect(() => {
     if (bookmarkletRef.current) {
+      if (atomicUI && launchInfo) {
+        bookmarkletRef.current.href = `javascript:(()=>{const u=new URL(${JSON.stringify(launchInfo.url)});u.searchParams.set("url",window.location.href);window.open(u.href,"_blank","noopener")})()`;
+        return;
+      }
       const origin = window.location.origin;
 
       // const bookmarkletJS = `javascript:(function(){var url=encodeURIComponent(window.location.href);window.open('${origin}/?saveUrl='+url,'_blank');})();`;
@@ -715,7 +720,7 @@ export default function PreferencesScreen() {
           <List>
             <ListSubheader>{t("prefs.fetchingContent")}</ListSubheader>
 
-            {showDesktopSaveTools && (
+            {showDesktopSaveTools && (!atomicUI || launchInfo) && (
               <ListItem sx={wrappingRowSx}>
                 <ListItemIcon>
                   <BookmarkAddIcon />
@@ -745,7 +750,7 @@ export default function PreferencesScreen() {
               </ListItem>
             )}
 
-            {showDesktopSaveTools && (
+            {showDesktopSaveTools && !atomicUI && (
               <ListItem sx={wrappingRowSx}>
                 <ListItemIcon>
                   <BookmarkAddIcon />
@@ -774,7 +779,7 @@ export default function PreferencesScreen() {
               </ListItem>
             )}
 
-            {showDesktopSaveTools && (extensionUrls.firefoxUrl || extensionUrls.chromeUrl) && (
+            {showDesktopSaveTools && !atomicUI && (extensionUrls.firefoxUrl || extensionUrls.chromeUrl) && (
               <ListItem sx={wrappingRowSx} id="browser-extension">
                 <ListItemIcon>
                   <ExtensionIcon />
@@ -906,7 +911,7 @@ export default function PreferencesScreen() {
               </Box>
             </ListItem>
 
-            <ListItem>
+            {!atomicUI && <ListItem>
               <ListItemIcon>
                 <SyncIcon />
               </ListItemIcon>
@@ -921,9 +926,9 @@ export default function PreferencesScreen() {
                 }
               />
               <Switch edge="end" checked={syncEnabled} onChange={handleSyncToggle} />
-            </ListItem>
+            </ListItem>}
 
-            {syncEnabled && (
+            {!atomicUI && syncEnabled && (
               <ListItem sx={wrappingRowSx}>
                 <ListItemIcon>
                   <SyncIcon />

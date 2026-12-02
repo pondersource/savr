@@ -21,58 +21,67 @@ type DbType = Dexie & {
   fetchCache: EntityTable<FetchOutcome, "key">;
 };
 
-const db: DbType = new Dexie("savrDb") as Dexie & {
-  articles: EntityTable<Article, "slug">;
-  logs: EntityTable<LogEntry, "id">;
-  fetchCache: EntityTable<FetchOutcome, "key">;
-};
+function createDatabase(dependencies?: ConstructorParameters<typeof Dexie>[1]): DbType {
+  const db = new Dexie("savrDb", dependencies) as DbType;
 
-// Schema declaration:
-db.version(2).stores({
-  articles: "slug, ingestDate, state",
-});
+  // Schema declaration:
+  db.version(2).stores({
+    articles: "slug, ingestDate, state",
+  });
 
-// v3: renamed readTimeMinutes -> defaultReadTimeMinutes
-db.version(3).stores({}).upgrade((tx) =>
-  tx
-    .table("articles")
-    .toCollection()
-    .modify((article: Record<string, unknown>) => {
-      if ("readTimeMinutes" in article) {
-        article.defaultReadTimeMinutes = article.readTimeMinutes;
-        delete article.readTimeMinutes;
-      }
-    })
-);
+  // v3: renamed readTimeMinutes -> defaultReadTimeMinutes
+  db.version(3).stores({}).upgrade((tx) =>
+    tx
+      .table("articles")
+      .toCollection()
+      .modify((article: Record<string, unknown>) => {
+        if ("readTimeMinutes" in article) {
+          article.defaultReadTimeMinutes = article.readTimeMinutes;
+          delete article.readTimeMinutes;
+        }
+      })
+  );
 
-// v4: store raw wordCount instead of the derived defaultReadTimeMinutes so the
-// display can use any WPM without re-ingesting. Convert back via * 200.
-db.version(4).stores({}).upgrade((tx) =>
-  tx
-    .table("articles")
-    .toCollection()
-    .modify((article: Record<string, unknown>) => {
-      if ("defaultReadTimeMinutes" in article) {
-        const minutes = article.defaultReadTimeMinutes as number | null;
-        article.wordCount = minutes != null ? Math.round(minutes * 200) : null;
-        delete article.defaultReadTimeMinutes;
-      }
-    })
-);
+  // v4: store raw wordCount instead of the derived defaultReadTimeMinutes so the
+  // display can use any WPM without re-ingesting. Convert back via * 200.
+  db.version(4).stores({}).upgrade((tx) =>
+    tx
+      .table("articles")
+      .toCollection()
+      .modify((article: Record<string, unknown>) => {
+        if ("defaultReadTimeMinutes" in article) {
+          const minutes = article.defaultReadTimeMinutes as number | null;
+          article.wordCount = minutes != null ? Math.round(minutes * 200) : null;
+          delete article.defaultReadTimeMinutes;
+        }
+      })
+  );
 
-// v5: persist app-level failure/event log for the Diagnostics screen.
-db.version(5).stores({
-  articles: "slug, ingestDate, state",
-  logs: "++id, timestamp, level, category",
-});
+  // v5: persist app-level failure/event log for the Diagnostics screen.
+  db.version(5).stores({
+    articles: "slug, ingestDate, state",
+    logs: "++id, timestamp, level, category",
+  });
 
-// v6: persist the fetch governor's failure history so a known-bad URL is not
-// re-fetched after a reload (see src/utils/net/fetchGovernor.ts).
-db.version(6).stores({
-  articles: "slug, ingestDate, state",
-  logs: "++id, timestamp, level, category",
-  fetchCache: "key, nextAttemptAt",
-});
+  // v6: persist the fetch governor's failure history so a known-bad URL is not
+  // re-fetched after a reload (see src/utils/net/fetchGovernor.ts).
+  db.version(6).stores({
+    articles: "slug, ingestDate, state",
+    logs: "++id, timestamp, level, category",
+    fetchCache: "key, nextAttemptAt",
+  });
+
+  return db;
+}
+
+let db = createDatabase();
+
+export function configureSessionDatabase(dependencies: typeof Dexie.dependencies): void {
+  // Dexie live queries also check the default dependencies independently of
+  // the database instance. Use the same safe, in-memory store in the iframe.
+  Object.assign(Dexie.dependencies, dependencies);
+  db = createDatabase(dependencies);
+}
 
 export { db };
 export type { DbType };

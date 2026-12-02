@@ -1,0 +1,36 @@
+name: Savr Atomic browser smoke
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  iframe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            atomic/package-lock.json
+      - run: ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci
+      - run: npm ci --prefix atomic
+      - run: npm run build:atomic
+      - run: sudo rm -f /etc/apt/sources.list.d/google-chrome*.list
+      - run: npx playwright install chromium --with-deps
+      - run: node --test tests/atomic/drive.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: savr-atomic-view
+          path: dist/atomic/savr-0.2.0.js
+          if-no-files-found: error
+  real-atomic-host:
+    needs: iframe
+    uses: pondersource/unhosted-app-test-suite/.github/workflows/atomic.yml@588cdc57fb431d5add91e5f2ba7cfb447f5467d3
+    with:
+      artifact: savr-atomic-view
+      bundle: savr-0.2.0.js
+      spec: acceptance/atomic-real-host.spec.ts

@@ -11,6 +11,7 @@
     "dev": "VITE_DEBUG=true vite dev",
     "dev:prod": "vite dev",
     "dev:welcome": "VITE_DEBUG=true VITE_SHOW_WELCOME=true vite dev",
+    "build:atomic": "vite build --config vite.atomic.config.ts",
     "build": "VITE_BUILD_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ) vite build && tsc --noEmit",
     "build:dev": "VITE_DEBUG=true VITE_BUILD_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ) vite build && tsc --noEmit",
     "build:prod": "VITE_DEBUG=false VITE_BUILD_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ) vite build && tsc --noEmit",

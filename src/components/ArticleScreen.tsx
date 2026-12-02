@@ -1,3 +1,4 @@
+import { openArticleSource } from "~/utils/browserState";
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -227,7 +228,7 @@ export default function ArticleScreen(_props: Props) {
 
   const handleVisitOriginal = () => {
     if (article.url) {
-      window.open(article.url, "_blank");
+      openArticleSource(article.url);
     }
     closeMenu();
   };

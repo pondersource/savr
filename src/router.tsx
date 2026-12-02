@@ -1,15 +1,17 @@
-import { createRouter as createTanStackRouter } from "@tanstack/react-router";
+import { createRouter as createTanStackRouter, type RouterHistory } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
 import { DefaultCatchBoundary } from "./components/DefaultCatchBoundary";
 import { NotFound } from "./components/NotFound";
 
-export function createRouter() {
+export function createRouter(history?: RouterHistory) {
   const router = createTanStackRouter({
     routeTree,
+    history,
+    origin: history ? "https://savr.pondersource.com" : undefined,
     defaultPreload: "intent",
     defaultErrorComponent: DefaultCatchBoundary,
     defaultNotFoundComponent: () => <NotFound />,
-    scrollRestoration: true,
+    scrollRestoration: !history,
   });
 
   return router;

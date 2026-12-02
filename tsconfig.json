@@ -6,7 +6,8 @@
   "exclude": [
     "node_modules",
     "dist",
-    "infra"
+    "infra",
+    "atomic"
   ],
   "compilerOptions": {
     "types": [

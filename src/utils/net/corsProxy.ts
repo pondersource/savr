@@ -1,3 +1,4 @@
+import { browserCookies, browserStorage } from "~/utils/browserState";
 import { environmentConfig } from "~/config/environment";
 
 /**
@@ -27,7 +28,7 @@ export const SELF_HOST_PROXY_URL =
 /** localStorage, or null where it is missing or access throws. */
 export function safeLocalStorage(): Storage | null {
   try {
-    return typeof localStorage !== "undefined" ? localStorage : null;
+    return typeof browserStorage() !== "undefined" ? browserStorage()! : null;
   } catch {
     // Access can throw in some privacy modes.
     return null;
@@ -35,9 +36,9 @@ export function safeLocalStorage(): Storage | null {
 }
 
 function readLegacyCookie(): string | null {
-  if (typeof document === "undefined" || typeof document.cookie !== "string") return null;
+  if (typeof document === "undefined" || typeof browserCookies.value !== "string") return null;
   const prefix = `${LEGACY_CORS_PROXY_COOKIE_NAME}=`;
-  const pair = document.cookie
+  const pair = browserCookies.value
     .split(";")
     .map((entry) => entry.trim())
     .find((entry) => entry.startsWith(prefix));
@@ -52,8 +53,8 @@ function readLegacyCookie(): string | null {
 }
 
 function clearLegacyCookie(): void {
-  if (typeof document === "undefined" || typeof document.cookie !== "string") return;
-  document.cookie = `${LEGACY_CORS_PROXY_COOKIE_NAME}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+  if (typeof document === "undefined" || typeof browserCookies.value !== "string") return;
+  browserCookies.value = `${LEGACY_CORS_PROXY_COOKIE_NAME}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
 }
 
 /** The explicitly configured proxy, or null when the default is in use. */

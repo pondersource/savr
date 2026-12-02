@@ -1,3 +1,4 @@
+import { launchInfo } from "~/utils/browserState";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { getCorsProxyValue } from "~/utils/net/corsProxy";
@@ -854,6 +855,20 @@ export default function ArticleListScreen() {
       t,
     ],
   );
+
+  const capturedInAtomic = useRef(false);
+  useEffect(() => {
+    if (!client || capturedInAtomic.current || !launchInfo?.query.url) return;
+    try {
+      const captured = new URL(launchInfo.query.url);
+      if (!["http:", "https:"].includes(captured.protocol) || captured.username || captured.password) return;
+      capturedInAtomic.current = true;
+      setUrl(captured.href);
+      setDialogVisible(true);
+    } catch {
+      return;
+    }
+  }, [client]);
 
   // Handle saveUrl query parameter
   // Supports autoSubmit parameter:
