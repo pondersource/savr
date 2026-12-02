@@ -22,3 +22,15 @@ jobs:
       - run: sudo rm -f /etc/apt/sources.list.d/google-chrome*.list
       - run: npx playwright install chromium --with-deps
       - run: node --test tests/atomic/drive.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: savr-atomic-view
+          path: dist/atomic/savr-0.2.0.js
+          if-no-files-found: error
+  real-atomic-host:
+    needs: iframe
+    uses: pondersource/unhosted-app-test-suite/.github/workflows/atomic.yml@588cdc57fb431d5add91e5f2ba7cfb447f5467d3
+    with:
+      artifact: savr-atomic-view
+      bundle: savr-0.2.0.js
+      spec: acceptance/atomic-real-host.spec.ts
