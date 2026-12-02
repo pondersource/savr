@@ -1,6 +1,9 @@
+/* global document, window */
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
+import process from "node:process";
 import test from "node:test";
+import { URL } from "node:url";
 import { chromium } from "playwright";
 import { expect } from "@playwright/test";
 
