@@ -22,7 +22,7 @@ function find(root, predicate) {
 }
 
 test('read saved article text and keep its reading state', async () => {
-    const source = readFileSync('atomic/savr-0.1.0.js', 'utf8');
+    const source = readFileSync('atomic/savr-0.1.2.js', 'utf8');
     const {view} = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
     global.document = {createElement: node};
     const core = 'https://atomicdata.dev/properties/';
@@ -64,4 +64,63 @@ test('read saved article text and keep its reading state', async () => {
     checkbox.checked = true;
     checkbox.handlers.change();
     assert.ok(button('Mark unread'));
+});
+
+test('show rows typed in the table next to a damaged one', async () => {
+    const source = readFileSync('atomic/savr-0.1.2.js', 'utf8');
+    const { view } = await import(
+        `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+    );
+    global.document = { createElement: node };
+    const core = 'https://atomicdata.dev/properties/';
+    const row = (subject, values) => {
+        const props = {
+            [`${core}parent`]: 'table',
+            [`${core}isA`]: ['row'],
+            ...values,
+        };
+        return { subject, get: (key) => props[key] };
+    };
+    const entries = [
+        row('typed', {
+            [`${core}name`]: 'Typed',
+            [`${core}description`]: 'Text from the table',
+        }),
+        row('damaged', {
+            [`${core}name`]: 'Damaged',
+            [`${core}description`]: 'savr-article/v1:{oops',
+        }),
+        row('empty', {}),
+    ];
+    entries.push(
+        row('link', {
+            [`${core}name`]: 'Link',
+            [`${core}description`]: 'savr-article/v1:{"url":"https://example.com/a"}',
+        }),
+    );
+    const opened = [];
+    const store = {
+        getData: async () => ({ table: 'table', rowClass: 'row' }),
+        query: async () => entries.map((entry) => entry.subject),
+        getMany: async () => entries,
+        ui: { openExternal: async (url) => opened.push(url) },
+    };
+    const root = node('div');
+    await view({ root, store });
+    const texts = [];
+    const collect = (item) => {
+        if (item.textContent) texts.push(item.textContent);
+        for (const child of item.children) collect(child);
+    };
+    collect(root);
+    assert.ok(texts.includes('Typed'));
+    assert.ok(texts.some((text) => text.includes('Text from the table')));
+    assert.ok(texts.includes('Damaged'));
+    assert.ok(texts.includes('The saved data of this article cannot be read.'));
+    assert.equal(texts.filter((text) => text === 'Delete article').length, 3);
+    find(
+        root,
+        (n) => n.tag === 'button' && n.textContent === 'https://example.com/a',
+    ).handlers.click();
+    assert.deepEqual(opened, ['https://example.com/a']);
 });
