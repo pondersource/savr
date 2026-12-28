@@ -78,8 +78,8 @@ class FakeStorage {
     let changed = false;
     for (const { path, known, doc } of changes) {
       const current = this.documents.get(path);
-      if (current && current.revision !== known) {
-        // As in rs.js, the version in the storage wins.
+      if (current ? current.revision !== known : known && doc) {
+        // As in rs.js, the version in the storage wins, also when it was deleted there.
         conflicts.push(path);
         continue;
       }
