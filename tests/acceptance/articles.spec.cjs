@@ -146,8 +146,9 @@ const fromMenu = async (page, name) => {
 async function meanwhile(storage, here, elsewhere) {
   storage.offline = true;
   await here();
-  storage.offline = false;
+  // Before this device is back: it could otherwise send its change first.
   await elsewhere();
+  storage.offline = false;
   await storage.notify();
 }
 
