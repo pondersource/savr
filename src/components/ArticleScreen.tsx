@@ -54,7 +54,7 @@ import {
 import { Route } from "~/routes/article.$slug";
 import { useRemoteStorage } from "./RemoteStorageProvider";
 import { db } from "~/utils/db";
-import { Article, SummaryMeta } from "../../lib/src/models";
+import { Article } from "../../lib/src/models";
 import {
   removeArticle,
   patchArticleMetadata,
@@ -85,25 +85,23 @@ import { recordReadingSession, useReadingWpm } from "../utils/readingSpeed";
 import { formatReadTime } from "../../lib/src/lib";
 import { calculateArticleStorageSize, formatBytes } from "~/utils/sync/storage";
 import { ingestUrl } from "../../lib/src/ingestion";
+import { detectExtension, extensionFetchSources } from "~/utils/extension/extensionBridge";
 import { recordLog, errorMessage } from "~/utils/logging";
 import { useFailureReport } from "~/hooks/useFailureReport";
 import { normalizeUrl, openOriginal } from "~/utils/net/url";
 import { isHttpUrl } from "../../lib/src/lib";
 import { shareArticle } from "~/utils/share";
 import FailureReportDialog from "./FailureReportDialog";
+import SummaryWarnings from "./SummaryWarnings";
 import {
   summarizeText,
+  buildSummaryMeta,
+  summaryWarnings,
   buildSummarySettings,
-  getProviderConfig,
-  getEffectiveSummaryModel,
   type SummarizationProgress,
 } from "~/utils/ai/summarization";
-import {
-  getSummarizationEnabledFromCookie,
-  getSummaryProviderFromCookie,
-  getSummaryCustomBaseUrlFromCookie,
-  getApiKeyForProvider,
-} from "~/utils/cookies";
+import { connectionProblem, effectiveModel, getSummaryConnection } from "~/utils/ai/connection";
+import { getSummarizationEnabledFromCookie } from "~/utils/cookies";
 
 interface Props {
   /**
@@ -151,7 +149,7 @@ export default function ArticleScreen(_props: Props) {
     humanist: t("article.fontFamilyHumanist"),
     mono: t("article.fontFamilyMono"),
   };
-  const [_summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
+  const [summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
 
   const [html, setHtml] = useState("");
@@ -277,53 +275,50 @@ export default function ArticleScreen(_props: Props) {
       return;
     }
 
-    const provider = getSummaryProviderFromCookie();
-    const model = getEffectiveSummaryModel(provider);
-    const apiKey = getApiKeyForProvider(provider) || "";
-    const baseUrl = getSummaryCustomBaseUrlFromCookie();
-    const providerConfig = getProviderConfig(provider);
-
-    if (providerConfig?.requiresApiKey && !apiKey) {
-      enqueueSnackbar(t("article.setApiKey"), { variant: "warning" });
-      return;
-    }
-
-    if (providerConfig?.isCustom && !baseUrl.trim()) {
-      enqueueSnackbar(t("article.setServerUrl"), { variant: "warning" });
+    const saved = getSummaryConnection();
+    const connection = { ...saved, model: effectiveModel(saved) };
+    const problem = connectionProblem(connection);
+    if (problem) {
+      const message = { needsKey: "article.setApiKey", needsUrl: "article.setServerUrl", needsModel: "article.setModel" };
+      enqueueSnackbar(t(message[problem]), { variant: "warning" });
       return;
     }
 
     setIsSummarizing(true);
-    setSummaryProgress({ status: "summarizing" });
 
     const settings = buildSummarySettings();
 
     try {
       // Patch only the summary fields — summarization can take long enough for
       // sync to have updated the article, so we must not overwrite other fields.
-      const summary = await summarizeText(
+      const { summary, coverage, cutOff } = await summarizeText(
         articleText,
         settings,
-        provider,
-        apiKey,
-        model,
+        connection,
         (progress) => setSummaryProgress(progress),
-        baseUrl,
       );
-      const summaryMeta: SummaryMeta = {
-        model,
-        provider,
-        generatedAt: new Date().toISOString(),
+      const summaryMeta = buildSummaryMeta({
+        model: connection.model,
+        provider: connection.preset,
         detailLevel: settings.detailLevel,
-      };
+        coverage,
+        cutOff,
+      });
       await patchArticleMetadata(storage.client!, article.slug, { summary, summaryMeta });
-      enqueueSnackbar(successMessage);
+      // An incomplete summary is also flagged next to the summary itself, but
+      // say so here too: it's the moment the user is paying attention.
+      const warnings = summaryWarnings(t, { coverage, cutOff });
+      if (warnings.length > 0) {
+        enqueueSnackbar(warnings.join(" "), { variant: "warning" });
+      } else {
+        enqueueSnackbar(successMessage);
+      }
     } catch (error) {
       console.error("Summarization failed:", error);
       recordLog("error", "summary", "Manual summarization failed", {
         slug: article.slug,
-        provider,
-        model,
+        provider: connection.preset,
+        model: connection.model,
         error: errorMessage(error),
       });
       const detail = error instanceof Error ? error.message : t("article.unknownError");
@@ -416,6 +411,8 @@ export default function ArticleScreen(_props: Props) {
     // Only a failed download is reportable; later local failures are not.
     let ingestSucceeded = false;
     try {
+      // With the browser extension present, it downloads the page and images
+      // first (no proxy needed); the proxy/direct fetch stays the fallback.
       const updatedArticle = await ingestUrl(
         storage.client,
         targetUrl,
@@ -425,6 +422,7 @@ export default function ArticleScreen(_props: Props) {
             setRefetchPercent(percent);
           }
         },
+        extensionFetchSources(await detectExtension()),
       );
       ingestSucceeded = true;
 
@@ -615,7 +613,6 @@ export default function ArticleScreen(_props: Props) {
 
           // Always persist progress locally; also sync remotely when available.
           if (articleRef.current) {
-            console.log("[scroll-save] writing progress", scrollPercentage, "for", articleRef.current.slug, "client=", !!storage.client);
             if (storage.client) {
               await patchArticleMetadata(
                 storage.client,
@@ -629,7 +626,6 @@ export default function ArticleScreen(_props: Props) {
                 if (current) await db.articles.put({ ...current, progress: scrollPercentage });
               });
             }
-            console.log("[scroll-save] done");
           }
         }
       }, 1000);
@@ -799,18 +795,15 @@ export default function ArticleScreen(_props: Props) {
   // so later progress writes — which re-emit the article via liveQuery —
   // can never scroll the page out from under the reader.
   useEffect(() => {
-    console.log("[scroll-restore] effect fired — hasSetInitialScroll=", hasSetInitialScroll, "content=", !!content, "liveArticle=", !!liveArticle, "progress=", liveArticle?.progress);
     if (hasSetInitialScroll || !content || !liveArticle) return;
     setHasSetInitialScroll(true);
 
     const progress = liveArticle.progress ?? 0;
-    console.log("[scroll-restore] restoring to progress=", progress);
     if (progress > 0) {
       // Wait a bit for the DOM to fully render
       setTimeout(() => {
         const documentHeight = document.documentElement.scrollHeight - window.innerHeight;
         const scrollPosition = (progress / 100) * documentHeight;
-        console.log("[scroll-restore] documentHeight=", documentHeight, "scrollPosition=", scrollPosition);
         if (documentHeight > 0) {
           window.scrollTo(0, scrollPosition);
         }
@@ -1109,11 +1102,13 @@ export default function ArticleScreen(_props: Props) {
           setInfoDrawerOpen(false);
           setLogExpanded(false);
         }}
-        PaperProps={{
-          sx: {
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
-            maxHeight: "70vh",
+        slotProps={{
+          paper: {
+            sx: {
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              maxHeight: "70vh",
+            },
           },
         }}
       >
@@ -1143,7 +1138,7 @@ export default function ArticleScreen(_props: Props) {
             {/* Read-only metadata section */}
             <Box>
               <Stack spacing={1}>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   <strong>{t("article.size")}:</strong>{" "}
                   {article.sizeBytes != null
                     ? formatBytes(article.sizeBytes)
@@ -1151,7 +1146,7 @@ export default function ArticleScreen(_props: Props) {
                       ? formatBytes(storageSize.totalSize)
                       : t("article.calculating")}
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   <strong>{t("article.offlineResources")}:</strong>{" "}
                   {article.assetCount != null
                     ? t("article.filesCount", {
@@ -1167,17 +1162,17 @@ export default function ArticleScreen(_props: Props) {
                         })
                       : t("article.calculating")}
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   <strong>{t("article.saved")}:</strong>{" "}
                   {article.ingestDate
                     ? `${new Date(article.ingestDate).toISOString().replace("T", " ").replace("Z", "")} UTC`
                     : t("article.unknown")}
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   <strong>{t("article.contentType")}:</strong> {article.mimeType || t("article.unknown")}
                 </Typography>
                 {wordCount > 0 && (
-                  <Typography variant="body2" color="text.secondary">
+                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
                     <strong>{t("article.readingTime")}:</strong>{" "}
                     {formatReadTime(Math.max(1, Math.ceil(wordCount / readingWpm)))} (
                     {t("article.wordsCount", { count: wordCount, words: wordCount.toLocaleString() })})
@@ -1241,11 +1236,13 @@ export default function ArticleScreen(_props: Props) {
         anchor="bottom"
         open={refetchDrawerOpen}
         onClose={() => {}}
-        PaperProps={{
-          sx: {
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
-            maxHeight: "30vh",
+        slotProps={{
+          paper: {
+            sx: {
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              maxHeight: "30vh",
+            },
           },
         }}
       >
@@ -1254,7 +1251,12 @@ export default function ArticleScreen(_props: Props) {
             {t("article.refetchingArticle")}
           </Typography>
           {refetchStatus && (
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                mb: 1,
+              }}>
               {refetchStatus}
             </Typography>
           )}
@@ -1267,12 +1269,14 @@ export default function ArticleScreen(_props: Props) {
         anchor="bottom"
         open={stylesDrawerOpen}
         onClose={() => setStylesDrawerOpen(false)}
-        PaperProps={{
-          sx: {
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
-            bgcolor: "background.paper",
-            color: "text.primary",
+        slotProps={{
+          paper: {
+            sx: {
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              bgcolor: "background.paper",
+              color: "text.primary",
+            },
           },
         }}
       >
@@ -1418,13 +1422,15 @@ export default function ArticleScreen(_props: Props) {
         anchor="bottom"
         open={summaryDrawerOpen}
         onClose={() => setSummaryDrawerOpen(false)}
-        PaperProps={{
-          sx: {
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
-            maxHeight: "60vh",
-            bgcolor: "background.paper",
-            color: "text.primary",
+        slotProps={{
+          paper: {
+            sx: {
+              borderTopLeftRadius: 16,
+              borderTopRightRadius: 16,
+              maxHeight: "60vh",
+              bgcolor: "background.paper",
+              color: "text.primary",
+            },
           },
         }}
       >
@@ -1440,8 +1446,10 @@ export default function ArticleScreen(_props: Props) {
           {isSummarizing && (
             <Box sx={{ mb: 2, display: "flex", alignItems: "center", gap: 2 }}>
               <CircularProgress size={20} />
-              <Typography variant="body2" color="text.secondary">
-                {t("article.generatingSummary")}
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                {summaryProgress?.status === "summarizing" && summaryProgress.totalPasses > 1
+                  ? t("common.summaryStep", { pass: summaryProgress.pass, total: summaryProgress.totalPasses })
+                  : t("article.generatingSummary")}
               </Typography>
             </Box>
           )}
@@ -1479,13 +1487,16 @@ export default function ArticleScreen(_props: Props) {
                 },
               }}
             >
+              <SummaryWarnings {...article.summaryMeta} />
               <ReactMarkdown>{article.summary}</ReactMarkdown>
               {article.summaryMeta && (
                 <Typography
                   variant="caption"
-                  color="text.secondary"
-                  sx={{ display: "block", mt: 2 }}
-                >
+                  sx={{
+                    color: "text.secondary",
+                    display: "block",
+                    mt: 2,
+                  }}>
                   {t("article.generatedBy", { model: article.summaryMeta.model })}
                   {article.summaryMeta.provider ? ` (${article.summaryMeta.provider})` : ""}
                   {article.summaryMeta.generatedAt
@@ -1497,7 +1508,7 @@ export default function ArticleScreen(_props: Props) {
           )}
 
           {!isSummarizing && !article.summary && (
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
               {t("article.noSummary")}
             </Typography>
           )}

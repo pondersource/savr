@@ -14,6 +14,10 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      // New in eslint-plugin-react-hooks 7.1's recommended set. The existing
+      // hits are real but need per-component refactors, so they warn until
+      // they're cleaned up rather than block this upgrade.
+      'react-hooks/set-state-in-effect': 'warn',
       'react-refresh/only-export-components': [
         'warn',
         { allowConstantExport: true },
@@ -22,6 +26,33 @@ export default tseslint.config(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
+      // Lookbehind is a syntax error before Safari 16.4 and can't be
+      // compiled away, so one regex stops the app loading on older iPhones.
+      // See "Browser support" in the README.
+      'no-restricted-syntax': ['error', {
+        selector: 'Literal[regex.pattern=/\\(\\?<[=!]/]',
+        message: 'Regex lookbehind breaks Safari before 16.4 (see Browser support in the README). Use a capture group instead.',
+      }],
+    },
+  },
+  {
+    // Every spec runs under the app's Content-Security-Policy (#149): take
+    // `test` from the fixtures that fail on violations, and poll with
+    // waitForInPage, since the policy refuses waitForFunction's in-page eval.
+    files: ['tests/e2e/**/*.ts'],
+    ignores: ['tests/e2e/fixtures.ts', 'tests/e2e/extension-save.spec.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [{
+          name: '@playwright/test',
+          importNames: ['test'],
+          message: 'Import test from tests/e2e/fixtures.ts (it fails tests on CSP violations).',
+        }],
+      }],
+      'no-restricted-properties': ['error', {
+        property: 'waitForFunction',
+        message: "Use waitForInPage from tests/e2e/fixtures.ts: Savr's CSP blocks waitForFunction's eval.",
+      }],
     },
   },
   {
