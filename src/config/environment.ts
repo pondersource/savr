@@ -8,6 +8,7 @@ export interface EnvironmentConfig {
   apiKeys: {
     googleDrive?: string;
     dropbox?: string;
+    oneDrive?: string;
   };
   telemetry: {
     // GoatCounter "count" endpoint, e.g. "https://savr.goatcounter.com/count".
@@ -74,6 +75,7 @@ export const environmentConfig: EnvironmentConfig = {
       storageApiKeys.googledrive,
     ),
     dropbox: getEnvVar("VITE_DROPBOX_API_KEY", storageApiKeys.dropbox),
+    oneDrive: getEnvVar("VITE_ONEDRIVE_API_KEY", storageApiKeys.onedrive),
   },
   telemetry: {
     // Default empty => telemetry off (self-host builds collect nothing).

@@ -28,6 +28,12 @@ This document describes the environment variables used by Savr.
 - **Description**: API key for Dropbox integration
 - **Usage**: `VITE_DROPBOX_API_KEY=your_key npm run dev`
 
+### `VITE_ONEDRIVE_API_KEY`
+
+- **Default**: the `onedrive` client ID in `src/config/storage-providers.json`
+- **Description**: Client ID for OneDrive integration
+- **Usage**: `VITE_ONEDRIVE_API_KEY=your_client_id npm run dev`
+
 ### `VITE_CORS_PROXY`
 
 - **Default**: `https://lively-cors-proxy-b569.cloudflare8899.workers.dev/?url=`
