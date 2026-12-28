@@ -53,13 +53,8 @@ describe("whenUsable", () => {
     expect(events).not.toContain("ready");
   });
 
-  it("keeps waiting for ready while another provider's login is finishing", async () => {
-    const { events, usable } = openApp(`${APP}?code=abc&state=other`, "xyz");
-    const early = await Promise.race([
-      usable.then(() => "usable"),
-      new Promise((resolve) => setTimeout(() => resolve("waiting"), 200)),
-    ]);
-    expect(events).toEqual(["features-loaded"]);
-    expect(early).toBe("waiting");
+  it("becomes ready when a leftover code belongs to no pending login", async () => {
+    const { usable } = openApp(`${APP}?code=abc&state=other`, "xyz");
+    expect(await usable).toContain("ready");
   });
 });

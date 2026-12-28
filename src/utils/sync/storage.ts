@@ -8,7 +8,6 @@ export type SavrClient = Pick<BaseClient, "getListing" | "getFile" | "storeFile"
 type SavrStorage = RemoteStorage & { savr: SavrClient };
 import { configureProviderRedirects } from "./provider-redirects";
 import BaseClient from "remotestoragejs/release/types/baseclient";
-import { minimatch } from "minimatch";
 import { db } from "../db";
 import { Article } from "../../../lib/src/models";
 // import extensionConnector from "./extensionConnector";
@@ -18,6 +17,7 @@ import { getSyncIntervalFromCookie } from "../cookies";
 import { trackSyncConnect } from "../telemetry";
 import { patchDisconnectKeepsLocalCache } from "./rsPatchDisconnect";
 import { whenUsable } from "./whenUsable";
+import { listFiles } from "./listFiles";
 
 // Sync progress tracking
 export interface SyncProgress {
@@ -105,35 +105,6 @@ let remotePrms: Promise<RemoteStorage> | undefined;
 // Exposed so syncMissingArticles() can trigger a reconcile on demand
 let triggerReconcile: (() => Promise<void>) | null = null;
 
-async function recursiveList(client: SavrClient, path = ""): Promise<string[]> {
-  try {
-    const listing = await client.getListing(path);
-    const files: string[] = [];
-    for (const name of Object.keys(listing as Record<string, boolean>)) {
-      if (name.endsWith("/")) {
-        files.push(...await recursiveList(client, path + name));
-      } else {
-        files.push(path + name);
-      }
-    }
-    return files;
-  } catch (error) {
-    console.error("recursiveList: Failed to get listing for", path, error);
-    return [];
-  }
-}
-
-async function glob(client: SavrClient, pattern: string, basePath = ""): Promise<string[]> {
-  try {
-    const allFiles = await recursiveList(client, basePath);
-    return allFiles.filter((filePath) => minimatch(filePath, pattern));
-  } catch (error) {
-    console.error("glob: Failed for pattern", pattern, error);
-    return [];
-  }
-}
-
-// Process a single article.json file and insert it into IndexedDB immediately
 async function processArticleFile(
   client: SavrClient,
   filePath: string,
@@ -204,6 +175,7 @@ function initRemote() {
     remoteStorage.setApiKeys({
       googledrive: environmentConfig.apiKeys.googleDrive,
       dropbox: environmentConfig.apiKeys.dropbox,
+      onedrive: environmentConfig.apiKeys.oneDrive,
     });
     configureProviderRedirects(remoteStorage);
 
@@ -598,10 +570,8 @@ async function calculateArticleStorageSize(articleSlug: string): Promise<{
     const store = await init();
     if (store && store.client) {
       try {
-        // Get all files for this specific article (including subdirectories like resources/)
-        const pattern = `saves/${articleSlug}/**/*`;
-        console.log("calculateArticleStorageSize: Using glob pattern:", pattern);
-        const articleFiles = await glob(store.client, pattern);
+        // Every file for this article, including subfolders like resources/
+        const articleFiles = await listFiles(store.client, `saves/${articleSlug}/`);
         console.log("calculateArticleStorageSize: Got article files:", articleFiles);
 
         for (const filePath of articleFiles) {
@@ -804,7 +774,6 @@ async function clearLocalRemoteStorageCache(): Promise<void> {
 
 export {
   init,
-  glob,
   calculateTotalStorage as calculateStorageUsage,
   calculateArticleStorageSize,
   deleteArticleStorage,
