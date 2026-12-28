@@ -400,6 +400,8 @@
 
     async get(path) {
       await this._featuresLoaded;
+      // As in rs.js, a connected device reads what it has not fetched yet from the storage.
+      if (this.connected && this.remote.online && !this._fetched) await this.startSync();
       if (!isFolder(path)) {
         const doc = this._read(path);
         return doc ? { statusCode: 200, body: decode(doc), contentType: doc.type, revision: doc.revision } : { statusCode: 404 };
@@ -467,6 +469,7 @@
       changes.forEach(({ path, doc }) => { if (JSON.stringify(this._read(path)) === JSON.stringify(doc)) delete left[path]; });
       this._pending = left;
       if (answer.documents) this._pull(answer.documents, changes, answer.conflicts, left);
+      this._fetched = true;
       this._emit('sync-req-done', { tasksRemaining: 0 });
       this._emit('sync-done', { completed: true });
     }
@@ -523,9 +526,13 @@
       await this._call('disconnect');
       this._paths().forEach(path => this._write(path, null));
       this._pending = {};
+      this._fetched = false;
       this.setBackend('remotestorage');
       this._emit('disconnected');
     }
+
+    /** Apps wrap this to add options to the login. The stub has no login. */
+    authorize() {}
 
     setBackend(backend) { this.backend = backend || 'remotestorage'; }
     setApiKeys(keys) {
@@ -563,6 +570,8 @@
 
   Object.assign(RemoteStorage, {
     isStub: true,
+    // Apps set `Atomic.loadSDK` at startup.
+    Atomic: {},
     BaseClient,
     Discover: () => Promise.reject(new DiscoveryError('The stub does not look up addresses')),
     DiscoveryError,

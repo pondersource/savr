@@ -66,7 +66,7 @@ const bookmarkletPlugin = {
 };
 
 // The browser tests replace rs.js, see tests/acceptance/rs-stub/README.md.
-const rsStub = fileURLToPath(new URL("./tests/acceptance/rs.mjs", import.meta.url));
+const rsStub = fileURLToPath(new URL("./tests/acceptance/rs-stub/index.mjs", import.meta.url));
 
 export default defineConfig(() => {
   // Use DEBUG environment variable for feature flags.
