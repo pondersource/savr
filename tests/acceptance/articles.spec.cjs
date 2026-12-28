@@ -123,6 +123,8 @@ test('changes made while the storage is out of reach are synced later', async ({
   await inList(page, 'Lions').getByRole('button').click();
   await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   await expect(inList(page, 'Lions')).toBeHidden();
+  // The list changes first; this message comes when rs.js has the change too.
+  await expect(page.getByText('Article archived')).toBeVisible();
   await page.reload();
   await expect(inList(page, 'Zebras at home')).toBeVisible();
   expect(storage.paths(folder)).toEqual([]);
