@@ -1,3 +1,4 @@
+/* global scrollTo, document, localStorage */
 const { test: base, expect } = require('@playwright/test');
 const { fixtures } = require('./rs-stub/playwright.cjs');
 const { inList, saveArticle, sentence, serveWeb } = require('./web.cjs');
