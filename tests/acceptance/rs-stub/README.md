@@ -61,6 +61,11 @@ answer in place of the test.
 
 ## What it does not test
 
+When a document was changed on this device and elsewhere, the stand-in emits a `conflict`
+event and keeps the version of the storage. The pondersource build of rs.js can instead
+hold such a change back until the app calls `sync.resolveInterruptedWrite()`, and reads in
+that folder fail until then. Test that with the real rs.js.
+
 There is no login, no provider (Solid, Dropbox and so on), no polling and no request to
 a server. Keep at least one test with the real rs.js in each app. `storage-server.cjs`
 starts a storage server for it, and `real.cjs` makes an account there and logs in:
