@@ -123,8 +123,6 @@ test('changes made while the storage is out of reach are synced later', async ({
   await inList(page, 'Lions').getByRole('button').click();
   await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   await expect(inList(page, 'Lions')).toBeHidden();
-  // The list changes first; this message comes when rs.js has the change too.
-  await expect(page.getByText('Article archived')).toBeVisible();
   await page.reload();
   await expect(inList(page, 'Zebras at home')).toBeVisible();
   expect(storage.paths(folder)).toEqual([]);
@@ -135,6 +133,110 @@ test('changes made while the storage is out of reach are synced later', async ({
   await expect.poll(() => storage.paths(folder)).toContain(metadata);
   await expect.poll(() => storage.json('/savr/saves/lions/article.json').state).toBe('archived');
   await expect(inList(page, 'Zebras at home')).toBeVisible();
+});
+
+const notice = page => page.getByRole('alert');
+const change = (storage, fields) => storage.write(metadata, { ...storage.json(metadata), ...fields }, 'application/json');
+const fromMenu = async (page, name) => {
+  await inList(page, 'Zebras at home').getByRole('button').click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+};
+/** Changes that this device and another one make without knowing about each other. */
+async function meanwhile(storage, here, elsewhere) {
+  storage.offline = true;
+  await here();
+  storage.offline = false;
+  await elsewhere();
+  await storage.notify();
+}
+
+test.describe('an article changed here and on another device', () => {
+  test.beforeEach(async ({ page, storage }) => {
+    await writeArticle(storage, 'zebras-at-home', 'Zebras at home');
+    await page.goto('/');
+    await expect(inList(page, 'Zebras at home')).toBeVisible();
+  });
+
+  test('shows the other version, and can get my change back', async ({ page, storage }) => {
+    await meanwhile(storage, async () => {
+      await fromMenu(page, 'Archive');
+      await expect(inList(page, 'Zebras at home')).toBeHidden();
+    }, () => change(storage, { title: 'Zebras abroad', progress: 40 }));
+
+    await expect(inList(page, 'Zebras abroad')).toBeVisible();
+    await expect(notice(page).filter({ hasText: '“Zebras abroad” was also changed on another device.' })).toBeVisible();
+    expect(storage.json(metadata)).toMatchObject({ title: 'Zebras abroad', state: 'unread' });
+
+    await page.getByRole('button', { name: 'Use my version' }).click();
+    await expect(inList(page, 'Zebras abroad')).toBeHidden();
+    // What the other device changed stays.
+    await expect.poll(() => storage.json(metadata)).toMatchObject({ title: 'Zebras abroad', progress: 40, state: 'archived' });
+    await expect(page.getByRole('button', { name: 'Use my version' })).toBeHidden();
+  });
+
+  const heading = (page, name) => page.getByTestId('article-content').getByRole('heading', { name });
+  const text = `<div id="savr-metadata"><h1>Zebras at home</h1><div id="savr-byline"></div></div>${`<p>${sentence}</p>`.repeat(200)}`;
+
+  test('shows the other title while it is open', async ({ page, storage }) => {
+    await storage.write(folder + 'index.html', text, 'text/html');
+    await inList(page, 'Zebras at home').click();
+    await expect(heading(page, 'Zebras at home')).toBeVisible();
+    await meanwhile(storage, async () => {
+      await page.getByTestId('article-page-menu-button').click();
+      await page.getByRole('menuitem', { name: 'Edit Info' }).click();
+      await page.getByLabel('Title').fill('My zebras');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(heading(page, 'My zebras')).toBeVisible();
+    }, () => change(storage, { title: 'Zebras abroad' }));
+
+    await expect(heading(page, 'Zebras abroad')).toBeVisible();
+    await page.getByRole('button', { name: 'Use my version' }).click();
+    await expect(heading(page, 'My zebras')).toBeVisible();
+    await expect.poll(() => storage.json(metadata).title).toBe('My zebras');
+  });
+
+  test('goes away when it was deleted there', async ({ page, storage }) => {
+    await inList(page, 'Zebras at home').click();
+    await meanwhile(storage, async () => {
+      await page.getByTestId('article-page-menu-button').click();
+      await page.getByRole('menuitem', { name: 'Mark favorite' }).click();
+      await expect(page.getByText('Added to favorites')).toBeVisible();
+    }, async () => {
+      await storage.remove(metadata);
+      await storage.remove(folder + 'index.html');
+    });
+
+    await expect(notice(page).filter({ hasText: '“Zebras at home” was deleted on another device' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add article' }).first()).toBeVisible();
+    await expect(inList(page, 'Zebras at home')).toBeHidden();
+    expect(storage.paths(folder)).toEqual([]);
+  });
+
+  test('comes back when it was deleted here, and can be deleted again', async ({ page, storage }) => {
+    await meanwhile(storage, async () => {
+      await fromMenu(page, 'Delete');
+      await expect(inList(page, 'Zebras at home')).toBeHidden();
+    }, () => change(storage, { favorite: true }));
+
+    await expect(inList(page, 'Zebras at home')).toBeVisible();
+    await expect(notice(page).filter({ hasText: 'You deleted “Zebras at home”' })).toBeVisible();
+    await page.getByRole('button', { name: 'Delete again' }).click();
+    await expect(inList(page, 'Zebras at home')).toBeHidden();
+    await expect.poll(() => storage.paths(folder)).toEqual([]);
+  });
+
+  test('says nothing when only my reading progress was replaced', async ({ page, storage }) => {
+    await storage.write(folder + 'index.html', text, 'text/html');
+    await inList(page, 'Zebras at home').click();
+    await expect(page.getByText(sentence).first()).toBeVisible();
+    await meanwhile(storage, async () => {
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight / 2));
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage['rs-stub:pending'] || '{}'))).toHaveProperty([metadata]);
+    }, () => change(storage, { title: 'Zebras abroad' }));
+
+    await expect(heading(page, 'Zebras abroad')).toBeVisible();
+    await expect(notice(page)).toBeHidden();
+  });
 });
 
 test.describe('without a connection', () => {

@@ -19,6 +19,15 @@
     "pwaUpdateMessage": "Hay una nueva versión disponible",
     "corsTestPage": "Página de prueba de CORS",
     "corsTestIframeTitle": "Repositorio de GitHub de Savr",
+    "conflict": {
+      "changed": "«{{title}}» también se cambió en otro dispositivo. Ahora se muestra esa versión.",
+      "deletedThere": "«{{title}}» se eliminó en otro dispositivo, así que tu cambio se ha perdido.",
+      "deletedHere": "Eliminaste «{{title}}», pero también se cambió en otro dispositivo. Vuelve a estar en Savr.",
+      "useMine": "Usar mi versión",
+      "deleteAgain": "Eliminar de nuevo",
+      "failed": "No ha funcionado. Puede que el artículo ya no exista.",
+      "close": "Cerrar"
+    },
     "proxyHealth": {
       "rateLimited": "Tu proxy CORS está limitando las solicitudes (HTTP {{status}}).",
       "notWorking": "Tu proxy CORS responde pero no funciona. Puede que haya alcanzado un límite de uso o que esté mal configurado.",

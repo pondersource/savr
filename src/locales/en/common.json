@@ -19,6 +19,15 @@
     "pwaUpdateMessage": "A new version is available",
     "corsTestPage": "CORS Test Page",
     "corsTestIframeTitle": "Savr GitHub Repository",
+    "conflict": {
+      "changed": "“{{title}}” was also changed on another device. That version is shown now.",
+      "deletedThere": "“{{title}}” was deleted on another device, so the change you made is gone.",
+      "deletedHere": "You deleted “{{title}}”, but it was also changed on another device. It is back in Savr.",
+      "useMine": "Use my version",
+      "deleteAgain": "Delete again",
+      "failed": "That didn't work. The article may be gone.",
+      "close": "Close"
+    },
     "proxyHealth": {
       "rateLimited": "Your CORS proxy is rate-limiting requests (HTTP {{status}}).",
       "notWorking": "Your CORS proxy is responding but not working. It may have hit a usage limit or be misconfigured.",

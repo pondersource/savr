@@ -6,6 +6,7 @@ import { NotFound } from "~/components/NotFound";
 
 import { ThemeProvider, CssBaseline, Box } from "@mui/material";
 import { RemoteStorageProvider } from "~/components/RemoteStorageProvider";
+import ConflictNotices from "~/components/ConflictNotices";
 import { SyncStatusProvider } from "~/components/SyncStatusProvider";
 import { PWARegister } from "~/components/PWARegister";
 
@@ -141,6 +142,7 @@ function RootComponent() {
 
   return (
     <SnackbarProvider maxSnack={3}>
+      <ConflictNotices />
       <RemoteStorageProvider>
         <SyncStatusProvider>
           <ThemeProvider theme={appTheme}>

@@ -12,6 +12,7 @@ import { db } from "../db";
 import { Article } from "../../../lib/src/models";
 // import extensionConnector from "./extensionConnector";
 import { environmentConfig } from "~/config/environment";
+import { articleConflict, type ArticleConflict } from "./articleConflict";
 import { parseListing, reconcile, opFromChange, type Op } from "./reconciler";
 import { getSyncIntervalFromCookie } from "../cookies";
 import { trackSyncConnect } from "../telemetry";
@@ -77,6 +78,26 @@ function emitDiagnostic(category: string, data?: Record<string, unknown>) {
   if (!w.__savrDiag) w.__savrDiag = [];
   w.__savrDiag.push(event);
   if (w.__savrDiag.length > 2000) w.__savrDiag.shift();
+}
+
+// Conflicts: someone's change was replaced by the version on the storage. rs.js
+// has that version by then, and so does Dexie.
+const conflictListeners = new Set<(conflict: ArticleConflict) => void>();
+
+export function subscribeArticleConflicts(
+  listener: (conflict: ArticleConflict) => void
+): () => void {
+  conflictListeners.add(listener);
+  return () => void conflictListeners.delete(listener);
+}
+
+// The same, for the text of an article. Articles are read from rs.js, not from
+// Dexie, so an open article has to be told.
+const replacedContentListeners = new Set<(slug: string) => void>();
+
+export function subscribeReplacedContent(listener: (slug: string) => void): () => void {
+  replacedContentListeners.add(listener);
+  return () => void replacedContentListeners.delete(listener);
 }
 
 // declare global {
@@ -403,7 +424,7 @@ function initRemote() {
     // Change events: apply the specific op immediately for responsiveness, then schedule
     // a safety-net reconcile (5s debounce) to catch anything the stream missed.
     client.on("change", async (evt: unknown) => {
-      const event = evt as { path?: string; relativePath?: string; oldValue?: unknown; newValue?: unknown; origin?: string };
+      const event = evt as { path?: string; relativePath?: string; oldValue?: unknown; newValue?: unknown; lastCommonValue?: unknown; origin?: string };
       const rawPath = event.path || event.relativePath || "";
       const path = rawPath.startsWith("/savr/") ? rawPath.slice(6) : rawPath;
 
@@ -411,10 +432,21 @@ function initRemote() {
         path,
         hasNew: event.newValue !== undefined,
         hasOld: event.oldValue !== undefined,
+        origin: event.origin,
       });
+
+      if (event.origin === "conflict" && event.newValue !== undefined) {
+        const slug = path.match(/^saves\/([^/]+)\/[^/]+\.(?!json$)[^./]+$/)?.[1];
+        if (slug) replacedContentListeners.forEach((listener) => listener(slug));
+      }
 
       const op = opFromChange(path, event.newValue !== undefined);
       if (!op) return;
+
+      const conflict = event.origin === "conflict" ? articleConflict(op.slug, event) : null;
+      const tellConflict = () => {
+        if (conflict) conflictListeners.forEach((listener) => listener(conflict));
+      };
 
       try {
         if (op.type === "fetch") {
@@ -432,6 +464,7 @@ function initRemote() {
                 await db.articles.put(article);
                 emitDiagnostic("db-put", { slug: article.slug, source: "change-event" });
                 console.log(`  ✅ Inserted: ${article.slug}`);
+                tellConflict();
                 return;
               }
             } catch {
@@ -440,6 +473,7 @@ function initRemote() {
           }
 
           await processArticleFile(client, `saves/${op.slug}/article.json`, 0, "change-event");
+          tellConflict();
           // Do NOT schedule a reconcile after a fetch op. RS fires change events before the
           // directory listing cache is fully committed, so a reconcile triggered shortly
           // after would call getListing("saves/") and fail to see the new slug — then delete
@@ -453,6 +487,7 @@ function initRemote() {
           // pre-delete cache data and blocking every legitimate remote delete.)
           await db.articles.delete(op.slug);
           emitDiagnostic("db-delete", { slug: op.slug, source: "change-event" });
+          tellConflict();
         }
       } catch (err) {
         console.error("change handler error:", err);
