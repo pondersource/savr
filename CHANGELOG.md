@@ -2,6 +2,10 @@
 
 ## Unreleased (Ponder Source)
 
+- When an article was changed here and on another device, Savr now shows the version from the storage at once and says that your change was replaced, with a **Use my version** button that puts your change back. This also works when one of the devices deleted the article
+- Archiving, editing and other article changes reach the storage library before the list shows them, so closing Savr right afterwards no longer keeps the change on this device only
+- The title and author on an open article follow changes from other devices
+- The Content-Security-Policy allows secure WebSockets (`wss:`), which Solid servers use to tell about changes
 - The **savr save** bookmarklet opens Savr again instead of a missing page: the build wrote the app's address in quotes that Preferences didn't expect
 
 ## 2026-12-08

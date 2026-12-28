@@ -87,27 +87,42 @@ export async function removeArticle(slug: string): Promise<void> {
 // earlier — so concurrent writers (scroll-progress saver, archive button,
 // summarizer, incoming sync) can't clobber each other's fields with stale
 // copies.
+//
+// rs.js gets the change before Dexie does. The other way around, closing the
+// page in between would leave the change on this device only: rs.js would not
+// know about it, and nothing compares the two later on. Changes to one article
+// wait for each other, so that each of them merges over the one before.
+const patchQueues = new Map<string, Promise<unknown>>();
+
 export async function patchArticleMetadata(
   storeClient: Pick<BaseClient, "storeFile">,
   slug: string,
   patch: Partial<Article>,
   options?: { skipPublicExport?: boolean }
 ): Promise<Article> {
-  const merged = await db.transaction("rw", db.articles, async () => {
+  const apply = async () => {
     const current = await db.articles.get(slug);
     if (!current) {
       throw new Error(`Article not found: ${slug}`);
     }
     const updated = { ...current, ...patch };
-    await db.articles.put(updated);
+    await storeClient.storeFile(
+      "application/json",
+      getFilePathMetadata(slug),
+      JSON.stringify(updated)
+    );
+    // Only the patch, and only if the article still exists: a sync may have
+    // changed or deleted it in the meantime.
+    await db.articles.update(slug, patch);
     return updated;
+  };
+  const patched = (patchQueues.get(slug) ?? Promise.resolve()).then(apply);
+  const settled = patched.catch(() => {});
+  patchQueues.set(slug, settled);
+  void settled.then(() => {
+    if (patchQueues.get(slug) === settled) patchQueues.delete(slug);
   });
-
-  await storeClient.storeFile(
-    "application/json",
-    getFilePathMetadata(slug),
-    JSON.stringify(merged)
-  );
+  const merged = await patched;
 
   if (!options?.skipPublicExport) {
     markDirty();

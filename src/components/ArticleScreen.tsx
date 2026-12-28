@@ -83,13 +83,18 @@ import { getFilePathContent, getFilePathRaw, getFileFetchLog, getFilePathPdf, ge
 import { ReadingSessionTracker } from "../../lib/src/readingSpeed";
 import { recordReadingSession, useReadingWpm } from "../utils/readingSpeed";
 import { formatReadTime } from "../../lib/src/lib";
-import { calculateArticleStorageSize, formatBytes } from "~/utils/sync/storage";
+import {
+  calculateArticleStorageSize,
+  formatBytes,
+  subscribeReplacedContent,
+} from "~/utils/sync/storage";
 import { ingestUrl } from "../../lib/src/ingestion";
 import { detectExtension, extensionFetchSources } from "~/utils/extension/extensionBridge";
 import { recordLog, errorMessage } from "~/utils/logging";
 import { useFailureReport } from "~/hooks/useFailureReport";
 import { normalizeUrl, openOriginal } from "~/utils/net/url";
 import { isHttpUrl } from "../../lib/src/lib";
+import { withArticleInfo } from "~/utils/article/articleInfo";
 import { shareArticle } from "~/utils/share";
 import FailureReportDialog from "./FailureReportDialog";
 import SummaryWarnings from "./SummaryWarnings";
@@ -181,6 +186,23 @@ export default function ArticleScreen(_props: Props) {
   // persist remotely without re-running (and thus restarting) its effect.
   const storageRef = useRef(storage);
   storageRef.current = storage;
+
+  // Go back to the list when the open article is deleted on another device.
+  const shownSlug = useRef<string | null>(null);
+  useEffect(() => {
+    if (liveArticle) shownSlug.current = liveArticle.slug;
+    else if (shownSlug.current === slug) navigate({ to: "/" });
+  }, [liveArticle, slug, navigate]);
+
+  // Read the text again when another device's version replaced ours.
+  const [contentVersion, setContentVersion] = useState(0);
+  useEffect(
+    () =>
+      subscribeReplacedContent((replaced) => {
+        if (replaced === slug) setContentVersion((version) => version + 1);
+      }),
+    [slug]
+  );
 
   // Extract plain text from HTML content for TTS
   const articleText = useMemo(() => {
@@ -505,37 +527,7 @@ export default function ArticleScreen(_props: Props) {
         throw new Error("Could not load HTML from storage");
       }
 
-      // Update the HTML content with new title/author
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(file.data, "text/html");
-
-      // Update title in the h1 element
-      const titleEl = doc.querySelector("#savr-metadata h1");
-      if (titleEl) {
-        titleEl.textContent = editTitle;
-      }
-
-      // Update author in the byline element
-      const bylineEl = doc.querySelector("#savr-byline");
-      if (bylineEl) {
-        bylineEl.textContent = editAuthor;
-      }
-
-      // Also update the page title
-      const pageTitleEl = doc.querySelector("title");
-      if (pageTitleEl) {
-        pageTitleEl.textContent = `Savr - ${editTitle}`;
-      }
-
-      // Save the updated HTML back to storage, preserving the original shape:
-      // stored content is an ArticleTemplate fragment, so don't wrap it in the
-      // full <html> document that DOMParser created (which also drops doctypes).
-      const isFragment = !/<html[\s>]/i.test(file.data);
-      const updatedHtml = isFragment
-        ? // head holds elements like <title> that DOMParser hoisted out of the fragment
-          doc.head.innerHTML + doc.body.innerHTML
-        : (file.data.trimStart().toLowerCase().startsWith("<!doctype") ? "<!DOCTYPE html>" : "") +
-          doc.documentElement.outerHTML;
+      const updatedHtml = withArticleInfo(file.data, editTitle, editAuthor);
       await storage.client?.storeFile("text/html", getFilePathContent(slug), updatedHtml);
 
       // Update displayed content immediately
@@ -776,7 +768,7 @@ export default function ArticleScreen(_props: Props) {
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [articleLoaded, mimeType, viewMode, slug, storage.client]);
+  }, [articleLoaded, mimeType, viewMode, slug, storage.client, contentVersion]);
 
   // Calculate storage size on demand for articles ingested before size info
   // was persisted. Independent of content loading and view mode.
@@ -825,19 +817,27 @@ export default function ArticleScreen(_props: Props) {
     return () => document.removeEventListener("click", handleSummaryLinkClick);
   }, []);
 
+  // The stored text carries a copy of the title and author. The metadata is
+  // leading: another device may have changed that, or its version may have
+  // replaced ours, without touching the text.
+  const htmlWithInfo = useMemo(
+    () => (html && articleLoaded ? withArticleInfo(html, article.title, article.author) : html),
+    [html, articleLoaded, article.title, article.author]
+  );
+
   // Compute HTML with summary link injected if summary exists
   const htmlWithSummaryLink = useMemo(() => {
-    if (!html || !article.summary) return html;
+    if (!htmlWithInfo || !article.summary) return htmlWithInfo;
 
     // Inject summary link after the reading time div
     const summaryLinkHtml = ` · <a id="savr-summary-link-anchor" href="#" style="color: inherit; text-decoration: underline; cursor: pointer;">${t("article.viewSummary")}</a>`;
 
     // Find the savr-readTime div and append the link inside it
-    return html.replace(
+    return htmlWithInfo.replace(
       /(<div id="savr-readTime"[^>]*>)(.*?)(<\/div>)/,
       `$1$2${summaryLinkHtml}$3`
     );
-  }, [html, article.summary, t]);
+  }, [htmlWithInfo, article.summary, t]);
 
   return (
     <Box

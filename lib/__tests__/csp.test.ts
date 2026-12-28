@@ -65,6 +65,11 @@ describe("buildContentSecurityPolicy", () => {
       );
     });
 
+    it("can listen for changes on a Solid server, over a secure WebSocket only", () => {
+      expect(directive(policy, "connect-src")).toContain("wss:");
+      expect(directive(policy, "connect-src")).not.toContain("ws:");
+    });
+
     it("shows saved article images (data:), local files (blob:) and remote images", () => {
       expect(directive(policy, "img-src")).toEqual(
         expect.arrayContaining(["'self'", "data:", "blob:", "https:"])
