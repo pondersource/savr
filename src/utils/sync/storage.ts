@@ -16,6 +16,7 @@ import { parseListing, reconcile, opFromChange, type Op } from "./reconciler";
 import { getSyncIntervalFromCookie } from "../cookies";
 import { trackSyncConnect } from "../telemetry";
 import { patchDisconnectKeepsLocalCache } from "./rsPatchDisconnect";
+import { whenUsable } from "./whenUsable";
 import { listFiles } from "./listFiles";
 
 // Sync progress tracking
@@ -319,8 +320,8 @@ function initRemote() {
 
     remoteStorage.on("ready", function () {
       console.info("🔵 remoteStorage ready");
-      resolve(remoteStorage);
     });
+    whenUsable(remoteStorage).then(() => resolve(remoteStorage));
 
     remoteStorage.on("connected", () => {
       console.info(`🟢 remoteStorage connected to "${remoteStorage.remote.userAddress}"`);
