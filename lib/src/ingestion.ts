@@ -14,7 +14,9 @@ import {
   getFileFetchLog,
   getFilePathPdf,
   getFilePathImage,
+  isHttpUrl,
   mimeToExt,
+  safeArticleUrl,
 } from "./lib";
 import { DEFAULT_WPM } from "./readingSpeed";
 import { saveResource } from "~/utils/sync/storage";
@@ -807,6 +809,10 @@ async function persistArticle(
   sendMessage: (percent: number | null, message: string | null) => void,
   opts?: IngestOptions & { startMessage?: string }
 ): Promise<{ article: Article; successfulDownloads: number; totalImages: number }> {
+  // Delivered pages name their own URL; keep only one that is safe to open
+  // and link later (GHSA-cwwx-38cm-37px).
+  article.url = safeArticleUrl(article.url);
+
   const logMessages: string[] = [...(opts?.fetchLogPrelude ?? [])];
 
   // Wrapper to collect log messages while still calling the original sendMessage
@@ -1132,6 +1138,10 @@ export async function ingestUrl(
   url: string,
   sendMessage: (percent: number | null, message: string | null) => void
 ) {
+  if (!isHttpUrl(url)) {
+    throw new Error(`Only http(s) URLs can be saved: ${url}`);
+  }
+
   sendMessage(0, t("starting"));
 
   sendMessage(10, t("fetchingArticle"));

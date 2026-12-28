@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Security fix from upstream ([GHSA-cwwx-38cm-37px](https://github.com/jonocodes/savr/security/advisories/GHSA-cwwx-38cm-37px), reported by Doug Eubanks): Savr only stores, links and opens http(s) URLs, opens the original with `noopener`, and accepts a page only from the browser extension or with a URL on the sender's own site. A URL typed into the Submit form is normalized like Add Article's (`example.com/a` → `https://example.com/a`)
+
 ## 2026-11-02
 
 - Browser extension 0.1.4: a new **When I click the Savr button** setting (desktop only) chooses whether a click saves the page (the default) or opens the menu like before 0.1.3. Right-click shows the menu either way, and the change applies as soon as it is saved. The options page also fills the space it is shown in (up to a readable width, centred in a tab) instead of a fixed 320px column pushed to the left
