@@ -65,6 +65,9 @@ const bookmarkletPlugin = {
   },
 };
 
+// The browser tests replace rs.js, see tests/acceptance/rs-stub/README.md.
+const rsStub = fileURLToPath(new URL("./tests/acceptance/rs.mjs", import.meta.url));
+
 export default defineConfig(() => {
   // Use DEBUG environment variable for feature flags.
   // Debug is opt-in (see src/config/environment.ts) so plain builds get
@@ -77,6 +80,11 @@ export default defineConfig(() => {
   const prodTitle = "Savr - Save Articles for Reading";
 
   return {
+    ...(process.env.RS_STUB && {
+      resolve: { alias: [{ find: /^remotestoragejs$/, replacement: rsStub }] },
+      // Vite's prepared packages differ from those of a server with the real rs.js.
+      cacheDir: "node_modules/.vite-rs-stub",
+    }),
     build: {
       outDir: "dist",
       rollupOptions: {

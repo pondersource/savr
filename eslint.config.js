@@ -57,7 +57,15 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
+    files: ['tests/acceptance/**/*.cjs'],
+    languageOptions: {
+      globals: { require: 'readonly', module: 'readonly', process: 'readonly', Buffer: 'readonly', URL: 'readonly', __dirname: 'readonly' },
+    },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
     ignores: [
+      'tests/acceptance/rs-stub/**',
       'dist/**',
       'node_modules/**',
       'lib/**',
