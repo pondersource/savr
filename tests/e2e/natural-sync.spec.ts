@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
@@ -6,6 +6,7 @@ import {
   getArticleFromDB,
   getWorkerStorageAddress,
   getWorkerToken,
+  emptyWorkerStorage,
   getContentServerUrl,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
@@ -38,8 +39,9 @@ test.describe("Natural sync (no manual trigger)", () => {
     const page2 = await context2.newPage();
 
     try {
-      const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-      const storageAddress = getWorkerStorageAddress(test.info().workerIndex);
+      const token = getWorkerToken(testEnv.RS_TOKENS);
+      await emptyWorkerStorage(token);
+      const storageAddress = getWorkerStorageAddress();
 
       // ── Browser 1 setup ──
       await page1.goto("/");
@@ -68,7 +70,7 @@ test.describe("Natural sync (no manual trigger)", () => {
       const dialog = page1.locator('.MuiDialog-root, [role="dialog"]');
       await expect(dialog.first()).toBeVisible({ timeout: 5000 });
       await page1
-        .locator('input[type="url"], input[placeholder*="url"], .MuiTextField-root input')
+        .locator('.MuiTextField-root input')
         .first()
         .fill(`${getContentServerUrl()}/input/death-by-a-thousand-cuts/`);
       await dialog.locator('button:has-text("Save")').first().click();

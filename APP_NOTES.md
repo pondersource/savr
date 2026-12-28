@@ -15,10 +15,26 @@ motivations.
 
 ## Checks
 
+Use the Node.js version in `.nvmrc`.
+
 - `npm run lint`
 - `npm test -- --runInBand`
 - `npm run build:prod`
 - `node --test tests/atomic/article.test.cjs` for the Atomic version
+
+## Merging from upstream
+
+Merge with a merge commit, not a squash. Keep these parts of ours:
+
+- the packages in `vendor/` for `remotestoragejs`, `remotestorage-widget` and
+  `@pondersource/rs-apps` in `package.json`, and how `src/utils/sync/storage.ts`
+  and `src/utils/article/publicExport.ts` use them
+- `'wasm-unsafe-eval'` in `lib/src/csp.ts`: the Atomic storage doesn't load
+  without it
+- `src/config/storage-providers.json` and its use in `environment.ts`
+
+In the browser tests, don't look for the first URL field on the page: that one
+belongs to our storage widget.
 
 ## Upstream's agent skills
 

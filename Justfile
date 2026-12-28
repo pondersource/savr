@@ -33,12 +33,21 @@ test-workers:
 test-extension:
     node --test scripts/extension-release.test.mjs
 
+# Runs real `vite build`s: the build timestamp is baked in (#68) and index.html carries the CSP (#149)
+test-build:
+    # One at a time: Vite 8 refuses to run two builds of a project at once.
+    node --test --test-concurrency=1 scripts/build-stamp.test.mjs scripts/csp-build.test.mjs
+
 # AMO's rules for unlisted (self-hosted) Firefox add-ons
 lint-extension:
     npx --yes web-ext@10 lint --self-hosted --source-dir browser-extension
 
+# Check each summarization preset still works (needs GEMINI_API_KEY / OPENROUTER_API_KEY / OPENAI_API_KEY; others skipped). Runs weekly in CI.
+check-presets *args:
+    npx tsx scripts/check-presets.ts {{args}}
+
 # Everything the unit-tests CI job runs, in the same order
-ci: lint typecheck test test-workers test-extension lint-extension
+ci: lint typecheck test test-workers test-extension test-build lint-extension
 
 # Deploy your own token-locked CORS proxy worker (Cloudflare auth required)
 deploy-proxy:
