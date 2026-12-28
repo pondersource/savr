@@ -108,6 +108,9 @@ const bookmarkletPlugin = {
   },
 };
 
+// The browser tests replace rs.js, see tests/acceptance/rs-stub/README.md.
+const rsStub = fileURLToPath(new URL("./tests/acceptance/rs-stub/index.mjs", import.meta.url));
+
 export default defineConfig(({ command, mode }) => {
   // Use DEBUG environment variable for feature flags.
   // Debug is opt-in (see src/config/environment.ts) so plain builds get
@@ -131,6 +134,10 @@ export default defineConfig(({ command, mode }) => {
   const contentSecurityPolicy = buildContentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_"));
 
   return {
+    ...(process.env.RS_STUB && {
+      // Vite's prepared packages differ from those of a server with the real rs.js.
+      cacheDir: "node_modules/.vite-rs-stub",
+    }),
     build: {
       // Oldest browsers the code is compiled for. Pinned on purpose (rather
       // than Vite's moving default) so an upgrade can't quietly drop devices.
@@ -157,6 +164,7 @@ export default defineConfig(({ command, mode }) => {
       },
     },
     resolve: {
+      alias: process.env.RS_STUB ? [{ find: /^remotestoragejs$/, replacement: rsStub }] : [],
       // Resolves the "~/*" alias from tsconfig.json paths.
       tsconfigPaths: true,
     },

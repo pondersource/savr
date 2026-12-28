@@ -21,6 +21,10 @@ Use the Node.js version in `.nvmrc`.
 - `npm test -- --runInBand`
 - `npm run build:prod`
 - `node --test tests/atomic/article.test.cjs` for the Atomic version
+- `npx playwright test -c tests/acceptance` for the browser tests that need no
+  Docker, after `npx playwright install chromium`. Most of them replace rs.js
+  with [tests/acceptance/rs-stub](tests/acceptance/rs-stub/README.md);
+  `remotestorage.spec.cjs` uses the real one with a local storage server.
 
 ## Merging from upstream
 
