@@ -123,6 +123,8 @@ test('changes made while the storage is out of reach are synced later', async ({
   await saveArticle(page, 'Zebras at home');
   await inList(page, 'Lions').getByRole('button').click();
   await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
+  // The list is hidden while the menu is open, so look at the message.
+  await expect(page.getByText('Article archived')).toBeVisible();
   await expect(inList(page, 'Lions')).toBeHidden();
   await page.reload();
   await expect(inList(page, 'Zebras at home')).toBeVisible();
@@ -162,7 +164,7 @@ test.describe('an article changed here and on another device', () => {
   test('shows the other version, and can get my change back', async ({ page, storage }) => {
     await meanwhile(storage, async () => {
       await fromMenu(page, 'Archive');
-      await expect(inList(page, 'Zebras at home')).toBeHidden();
+      await expect(page.getByText('Article archived')).toBeVisible();
     }, () => change(storage, { title: 'Zebras abroad', progress: 40 }));
 
     await expect(inList(page, 'Zebras abroad')).toBeVisible();
@@ -217,7 +219,7 @@ test.describe('an article changed here and on another device', () => {
   test('comes back when it was deleted here, and can be deleted again', async ({ page, storage }) => {
     await meanwhile(storage, async () => {
       await fromMenu(page, 'Delete');
-      await expect(inList(page, 'Zebras at home')).toBeHidden();
+      await expect(page.getByText('Article deleted')).toBeVisible();
     }, () => change(storage, { favorite: true }));
 
     await expect(inList(page, 'Zebras at home')).toBeVisible();
