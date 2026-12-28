@@ -28,6 +28,12 @@ This document describes the environment variables used by Savr.
 - **Description**: API key for Dropbox integration
 - **Usage**: `VITE_DROPBOX_API_KEY=your_key npm run dev`
 
+### `VITE_ONEDRIVE_API_KEY`
+
+- **Default**: the `onedrive` client ID in `src/config/storage-providers.json`
+- **Description**: Client ID for OneDrive integration
+- **Usage**: `VITE_ONEDRIVE_API_KEY=your_client_id npm run dev`
+
 ### `VITE_CORS_PROXY`
 
 - **Default**: `https://lively-cors-proxy-b569.cloudflare8899.workers.dev/?url=`
@@ -50,9 +56,9 @@ Deploy a token-locked proxy of your own from `infra/cors-worker/` (there is a De
 
 ### `VITE_BUILD_TIMESTAMP`
 
-- **Default**: Current timestamp
-- **Description**: Build timestamp for versioning
-- **Usage**: Automatically set during build process
+- **Default**: The UTC time `vite build` runs, to the second (e.g. `2026-11-13T04:12:09Z`). The dev server has none.
+- **Description**: The build's identity — Savr has no version numbers (#68). `vite.config.ts` bakes it in as `__BUILD_TIMESTAMP__` (`lib/src/buildInfo.ts`); it is shown as **Deployed** in Preferences and Diagnostics, sent in failure reports, and stamped on every saved article as `ingestPlatform: "typescript/web (<timestamp>)"` (`typescript/web (dev)` from the dev server). Set it only to pin the value, e.g. for a reproducible build.
+- **Usage**: `VITE_BUILD_TIMESTAMP=2026-11-13T04:12:09Z npm run build`
 
 ## Pre-configured Scripts
 

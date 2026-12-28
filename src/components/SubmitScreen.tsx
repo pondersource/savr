@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState, useMemo, useRef } from "react";
+import React, { useCallback, useState, useMemo, useRef } from "react";
 import DOMPurify from "dompurify";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import ReactMarkdown from "react-markdown";
@@ -30,31 +30,30 @@ import { ArrowBack as ArrowBackIcon, Preview as PreviewIcon, ExpandMore as Expan
 import {
   AFTER_EXTERNAL_SAVE_ACTIONS,
   AfterExternalSaveAction,
-  getSummaryProviderFromCookie,
-  getSummaryCustomBaseUrlFromCookie,
-  getApiKeyForProvider,
 } from "~/utils/cookies";
 import {
   summarizeText,
   buildSummarySettings,
-  getProviderConfig,
-  getEffectiveSummaryModel,
   type SummarizationProgress,
+  type SummaryResult,
 } from "~/utils/ai/summarization";
+import { connectionProblem, effectiveModel, getSummaryConnection } from "~/utils/ai/connection";
 import { db } from "~/utils/db";
+import { normalizeUrl } from "~/utils/net/url";
 import { useRemoteStorage } from "./RemoteStorageProvider";
 import ProxyHealthBanner from "./ProxyHealthBanner";
+import SummaryWarnings from "./SummaryWarnings";
 import { useSnackbar } from "notistack";
-import { ingestHtml, ingestPdf, ingestImage } from "lib/src/ingestion";
+import { ingestHtml, ingestPdf, ingestImage } from "../../lib/src/ingestion";
 import { trackCapture } from "~/utils/telemetry";
-import type { Article } from "lib/src/models";
+import type { Article } from "../../lib/src/models";
 import { recordLog, errorMessage } from "~/utils/logging";
 import {
   detectContentType,
   convertToHtml,
   CONTENT_TYPE_OPTIONS,
   type ContentTypeOption,
-} from "lib/src/contentType";
+} from "../../lib/src/contentType";
 import { useTranslation } from "react-i18next";
 
 export default function SubmitScreen() {
@@ -71,9 +70,9 @@ export default function SubmitScreen() {
   const [detectedType, setDetectedType] = useState<"text/html" | "text/markdown" | "text/plain" | null>(null);
   const [ingestPercent, setIngestPercent] = useState<number>(0);
   const [ingestStatus, setIngestStatus] = useState<string | null>(null);
-  const [testSummary, setTestSummary] = useState<string | null>(null);
+  const [testSummary, setTestSummary] = useState<SummaryResult | null>(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
-  const [_summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
+  const [summaryProgress, setSummaryProgress] = useState<SummarizationProgress | null>(null);
   const [showPreview, setShowPreview] = useState(true);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
 
@@ -98,22 +97,6 @@ export default function SubmitScreen() {
     }
   }, [content, effectiveContentType]);
 
-  // Add message listener for browser extension
-  useEffect(() => {
-    console.log("Setting up message listener in SubmitScreen");
-    // Handshake: notify extension/content script that page is ready
-    window.postMessage({ type: "READY_FOR_EXTENSION" }, "*");
-    const handleMessage = (event: MessageEvent) => {
-      if (!event.origin || event.origin === "null") return;
-      if (event.data && event.data.type === "FROM_EXTENSION") {
-        alert(event.data.message);
-      }
-    };
-
-    window.addEventListener("message", handleMessage);
-
-    return () => window.removeEventListener("message", handleMessage);
-  }, []);
   const navigate = useNavigate();
   const router = useRouter();
   console.log("Current route:", router.basepath);
@@ -152,7 +135,9 @@ export default function SubmitScreen() {
           // corsProxy,
           htmlContent,
           "text/html", // Always save as HTML since we convert
-          editUrl.trim() || null,
+          // Typed "example.com/a" is stored as https://example.com/a; ingest
+          // keeps only web URLs.
+          normalizeUrl(editUrl) || null,
           (percent: number | null, message: string | null) => {
             if (percent !== null) {
               setIngestStatus(message);
@@ -373,26 +358,21 @@ export default function SubmitScreen() {
       return;
     }
 
-    // Get summarization config from cookies
-    const provider = getSummaryProviderFromCookie();
-    const model = getEffectiveSummaryModel(provider);
-    const apiKey = getApiKeyForProvider(provider) || "";
-    const baseUrl = getSummaryCustomBaseUrlFromCookie();
-    const providerConfig = getProviderConfig(provider);
-
-    if (providerConfig?.requiresApiKey && !apiKey) {
-      enqueueSnackbar(t("submit.apiKeyRequired"), { variant: "warning" });
-      return;
-    }
-
-    if (providerConfig?.isCustom && !baseUrl.trim()) {
-      enqueueSnackbar(t("submit.serverUrlRequired"), { variant: "warning" });
+    const saved = getSummaryConnection();
+    const connection = { ...saved, model: effectiveModel(saved) };
+    const problem = connectionProblem(connection);
+    if (problem) {
+      const message = {
+        needsKey: "submit.apiKeyRequired",
+        needsUrl: "submit.serverUrlRequired",
+        needsModel: "submit.modelRequired",
+      };
+      enqueueSnackbar(t(message[problem]), { variant: "warning" });
       return;
     }
 
     setIsSummarizing(true);
     setTestSummary(null);
-    setSummaryProgress({ status: "summarizing" });
 
     try {
       // Determine the actual content type and convert if needed
@@ -412,19 +392,16 @@ export default function SubmitScreen() {
         return;
       }
 
-      const summary = await summarizeText(
+      const result = await summarizeText(
         plainText,
         buildSummarySettings(),
-        provider,
-        apiKey,
-        model,
+        connection,
         (progress) => {
           setSummaryProgress(progress);
         },
-        baseUrl,
       );
 
-      setTestSummary(summary);
+      setTestSummary(result);
       setSummaryProgress(null);
     } catch (error) {
       console.error("Failed to generate test summary:", error);
@@ -531,7 +508,7 @@ export default function SubmitScreen() {
         {/* Binary file upload progress (PDF, images) */}
         {ingestStatus && uploadedFileName && (
           <Box sx={{ mb: 2 }}>
-            <Typography variant="body2" color="text.secondary" gutterBottom>
+            <Typography variant="body2" gutterBottom sx={{ color: "text.secondary" }}>
               {t("submit.uploadStatusLine", { status: ingestStatus, file: uploadedFileName })}
             </Typography>
             <LinearProgress variant="determinate" value={ingestPercent} />
@@ -609,7 +586,7 @@ export default function SubmitScreen() {
 
           {/* Auto-detect indicator */}
           {contentType === "auto" && detectedType && (
-            <Typography variant="body2" color="text.secondary">
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
               {t("submit.autoDetected")}
             </Typography>
           )}
@@ -675,7 +652,15 @@ export default function SubmitScreen() {
               overflow: "auto",
             }}
           >
-            <Typography variant="subtitle2" color="text.secondary" gutterBottom sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            <Typography
+              variant="subtitle2"
+              gutterBottom
+              sx={{
+                color: "text.secondary",
+                display: "flex",
+                alignItems: "center",
+                gap: 1,
+              }}>
               <PreviewIcon fontSize="small" />
               {t("submit.livePreview")}
               {effectiveContentType && (
@@ -757,8 +742,10 @@ export default function SubmitScreen() {
         {/* Summary Progress */}
         {isSummarizing && (
           <Box sx={{ mt: 2 }}>
-            <Typography variant="body2" color="text.secondary" gutterBottom>
-              {t("submit.generatingSummary")}
+            <Typography variant="body2" gutterBottom sx={{ color: "text.secondary" }}>
+              {summaryProgress?.status === "summarizing" && summaryProgress.totalPasses > 1
+                ? t("common.summaryStep", { pass: summaryProgress.pass, total: summaryProgress.totalPasses })
+                : t("submit.generatingSummary")}
             </Typography>
             <LinearProgress />
           </Box>
@@ -766,7 +753,7 @@ export default function SubmitScreen() {
         {/* Test Summary Result */}
         {testSummary && (
           <Paper sx={{ mt: 2, p: 2, bgcolor: "background.paper" }}>
-            <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+            <Typography variant="subtitle2" gutterBottom sx={{ color: "text.secondary" }}>
               {t("submit.generatedSummary")}
             </Typography>
             <Box
@@ -779,7 +766,8 @@ export default function SubmitScreen() {
                 "& h1, & h2, & h3, & h4": { mt: 1.5, mb: 0.5, fontWeight: 600 },
               }}
             >
-              <ReactMarkdown>{testSummary}</ReactMarkdown>
+              <SummaryWarnings coverage={testSummary.coverage} cutOff={testSummary.cutOff} />
+              <ReactMarkdown>{testSummary.summary}</ReactMarkdown>
             </Box>
           </Paper>
         )}
@@ -791,7 +779,7 @@ export default function SubmitScreen() {
         <DialogContent>
           {ingestPercent > 0 && (
             <Box sx={{ mt: 2 }}>
-              <Typography variant="body2" color="text.secondary" gutterBottom>
+              <Typography variant="body2" gutterBottom sx={{ color: "text.secondary" }}>
                 {ingestStatus}
               </Typography>
               <LinearProgress variant="determinate" value={ingestPercent} />

@@ -1,7 +1,7 @@
 import { Readability } from "@mozilla/readability";
 import * as uri from "uri-js";
 import { Article } from "./models";
-import { version } from "../../package.json" with { type: "json" };
+import { INGEST_PLATFORM } from "./buildInfo";
 import mime from "mime";
 import BaseClient from "remotestoragejs/release/types/baseclient";
 import ArticleTemplate, { createArticleObject } from "./article";
@@ -14,28 +14,31 @@ import {
   getFileFetchLog,
   getFilePathPdf,
   getFilePathImage,
+  isHttpUrl,
   mimeToExt,
+  safeArticleUrl,
 } from "./lib";
 import { DEFAULT_WPM } from "./readingSpeed";
 import { saveResource } from "~/utils/sync/storage";
-import { fetchWithTimeout, imageToDataUrl, FetchError } from "~/utils/article/tools";
+import { imageToDataUrl, FetchError } from "~/utils/article/tools";
 import {
   downloadImage,
   formatAttempts,
   ImageDownloadError,
-  proxyDownloaderLabel,
   proxyImageSource,
   type DownloadAttempt,
   type ImageSource,
 } from "~/utils/net/imageSources";
-import { getCorsProxyValue } from "~/utils/net/corsProxy";
+import { downloadPage, PageDownloadError, proxyPageSource, type PageSource } from "~/utils/net/pageSources";
 import { md5 } from "js-md5";
-import { summarizeText, buildSummarySettings, getEffectiveSummaryModel, type SummaryProvider } from "~/utils/ai/summarization";
 import {
-  getSummarizationEnabledFromCookie,
-  getSummaryProviderFromCookie,
-  getApiKeyForProvider,
-} from "~/utils/cookies";
+  summarizeText,
+  buildSummaryMeta,
+  buildSummarySettings,
+  coveragePercent,
+} from "~/utils/ai/summarization";
+import { connectionProblem, effectiveModel, getSummaryConnection } from "~/utils/ai/connection";
+import { getSummarizationEnabledFromCookie } from "~/utils/cookies";
 import { convertToHtml, detectContentType } from "./contentType";
 import { recordLog, errorMessage } from "~/utils/logging";
 import { t } from "./messages";
@@ -307,6 +310,15 @@ async function downloadAndResizeImages(
 
       imgElement.src = dataUrl;
 
+      // Reserve the image's space up front. web.css styles article images as
+      // `max-width: 100%; height: auto`, so without these attributes there is
+      // no aspect ratio to go on and every image is a zero-height box until it
+      // decodes — then it pops to full size and shoves the text below it. With
+      // them the browser lays out the correct box immediately and the article
+      // never reflows, however late the decode lands.
+      imgElement.setAttribute("width", String(width));
+      imgElement.setAttribute("height", String(height));
+
       successfulDownloads += 1;
 
       percent = percent + step;
@@ -520,7 +532,12 @@ export async function resizeImage(
       canvas.toBlob(
         (resizedBlob) => {
           if (resizedBlob) {
-            resolve({ blob: resizedBlob, width, height });
+            // Report the canvas's own dimensions, not the pre-truncation
+            // floats: assigning to canvas.width/height truncates, so these are
+            // the real pixel dimensions of the blob we just produced. Callers
+            // write them onto the <img> as width/height attributes, where a
+            // sub-pixel aspect-ratio mismatch would reintroduce layout shift.
+            resolve({ blob: resizedBlob, width: canvas.width, height: canvas.height });
           } else {
             reject(new Error("Failed to resize image"));
           }
@@ -701,7 +718,7 @@ export function readabilityToArticle(
     author: author,
     publishedDate: pubDate?.toISOString(),
     ingestDate: new Date().toISOString(),
-    ingestPlatform: `typescript/web (${version})`,
+    ingestPlatform: INGEST_PLATFORM,
     ingestSource: "bookmarklet",
     mimeType: contentType,
     wordCount: wordCount,
@@ -777,7 +794,7 @@ export async function ingestRaw(
     author: params.author?.trim() || null,
     publishedDate: params.publishedDate?.trim() || undefined,
     ingestDate: new Date().toISOString(),
-    ingestPlatform: `typescript/web (${version})`,
+    ingestPlatform: INGEST_PLATFORM,
     ingestSource: "raw",
     mimeType: "text/html",
     wordCount: calcWordCount(bodyHtml),
@@ -807,6 +824,10 @@ async function persistArticle(
   sendMessage: (percent: number | null, message: string | null) => void,
   opts?: IngestOptions & { startMessage?: string }
 ): Promise<{ article: Article; successfulDownloads: number; totalImages: number }> {
+  // Delivered pages name their own URL; keep only one that is safe to open
+  // and link later (GHSA-cwwx-38cm-37px).
+  article.url = safeArticleUrl(article.url);
+
   const logMessages: string[] = [...(opts?.fetchLogPrelude ?? [])];
 
   // Wrapper to collect log messages while still calling the original sendMessage
@@ -852,22 +873,38 @@ async function persistArticle(
 
   await storageClient?.storeFile("text/html", getFilePathContent(article.slug), rendered);
 
-  // Generate AI summary (if enabled in preferences and API key is configured)
+  // Generate AI summary (if enabled in preferences and the connection is usable:
+  // a URL, a key where the preset needs one, and a model)
   const summarizationEnabled = getSummarizationEnabledFromCookie();
-  const provider = getSummaryProviderFromCookie() as SummaryProvider;
-  const apiKey = getApiKeyForProvider(provider);
+  const savedConnection = getSummaryConnection();
+  const connection = { ...savedConnection, model: effectiveModel(savedConnection) };
+  const provider = connection.preset;
 
-  if (summarizationEnabled && apiKey) {
+  if (summarizationEnabled && !connectionProblem(connection)) {
     sendMessageWithLog(80, t("generatingSummary"));
     try {
       const plainText = extractTextFromHtml(content);
       if (plainText.length > 100) {
-        const model = getEffectiveSummaryModel(provider);
-        const summary = await summarizeText(plainText, buildSummarySettings(), provider, apiKey, model);
+        const settings = buildSummarySettings();
+        const { summary, coverage, cutOff } = await summarizeText(plainText, settings, connection);
         if (summary) {
           article.summary = summary;
-          sendMessageWithLog(null, t("summaryGenerated"));
+          // Kept in summaryMeta so the article screen flags an incomplete summary.
+          article.summaryMeta = buildSummaryMeta({
+            model: connection.model,
+            provider,
+            detailLevel: settings.detailLevel,
+            coverage,
+            cutOff,
+          });
+          sendMessageWithLog(
+            null,
+            coverage < 1
+              ? t("summaryGeneratedPartial", { percent: coveragePercent(coverage) })
+              : t("summaryGenerated")
+          );
         }
+        if (cutOff) sendMessageWithLog(null, t("summaryCutOff"));
       }
     } catch (error) {
       console.error("Failed to generate summary during ingestion:", error);
@@ -956,7 +993,7 @@ export async function ingestPdf(
     author: null,
     publishedDate: null,
     ingestDate: new Date().toISOString(),
-    ingestPlatform: `typescript/web (${version})`,
+    ingestPlatform: INGEST_PLATFORM,
     ingestSource: "url",
     mimeType: "application/pdf",
     wordCount: null,
@@ -1054,7 +1091,7 @@ export async function ingestImage(
     author: null,
     publishedDate: null,
     ingestDate: new Date().toISOString(),
-    ingestPlatform: `typescript/web (${version})`,
+    ingestPlatform: INGEST_PLATFORM,
     ingestSource: "url",
     mimeType: mimeType,
     wordCount: null,
@@ -1127,29 +1164,59 @@ export async function ingestImage(
   return article;
 }
 
+export type IngestUrlOptions = {
+  /**
+   * Page sources tried before the proxy/direct fetch — the browser extension,
+   * when the app detected one. Any failure falls back to the proxy.
+   */
+  pageSources?: PageSource[];
+  /** Image sources tried before the proxy/direct fetch (see IngestOptions). */
+  imageSources?: ImageSource[];
+  /** Told which source supplied the page (e.g. to count extension saves). */
+  onPageDownloaded?: (source: string) => void;
+};
+
 export async function ingestUrl(
   storageClient: Pick<BaseClient, "getFile" | "storeFile"> | null,
   url: string,
-  sendMessage: (percent: number | null, message: string | null) => void
+  sendMessage: (percent: number | null, message: string | null) => void,
+  opts?: IngestUrlOptions
 ) {
+  if (!isHttpUrl(url)) {
+    throw new Error(`Only http(s) URLs can be saved: ${url}`);
+  }
+
   sendMessage(0, t("starting"));
 
   sendMessage(10, t("fetchingArticle"));
 
-  // The page always comes through the proxy (or directly); name it in both logs.
-  const downloader = proxyDownloaderLabel(getCorsProxyValue());
+  // Supplied sources (the extension) first; the proxy/direct fetch is the
+  // fallback. The winner is named in both logs.
+  const proxySource = proxyPageSource();
+  const sources = [...(opts?.pageSources ?? []), proxySource];
 
   // TODO: create error if fetch times out. this happens if you are offline
   let response: Response;
+  let downloader: string;
+  let downloadChain = "";
   try {
-    response = await fetchWithTimeout(url);
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
-  } catch (error) {
+    const download = await downloadPage(url, sources);
+    response = download.response;
+    downloader = download.source;
+    if (download.attempts.length > 1) downloadChain = formatAttempts(download.attempts);
+  } catch (chainError) {
+    // Callers expect the proxy/direct fetch's own error (FetchError carries
+    // the request URL and status), so that is what is logged and rethrown.
+    const error = chainError instanceof PageDownloadError ? chainError.cause : chainError;
+    const attempts = chainError instanceof PageDownloadError ? chainError.attempts : [];
+
     // The article never got far enough to have a slug, so the per-article
     // fetch.log cannot capture this — record it in the app log instead.
-    const meta: Record<string, unknown> = { url, downloader, error: errorMessage(error) };
+    const meta: Record<string, unknown> = {
+      url,
+      downloader: attempts.length > 1 ? formatAttempts(attempts) : proxySource.label,
+      error: errorMessage(error),
+    };
 
     if (error instanceof FetchError) {
       // requestUrl is the resolved URL (proxy included). status is only set
@@ -1164,8 +1231,17 @@ export async function ingestUrl(
     throw error;
   }
 
-  recordLog("info", "ingest", `Downloaded article via ${downloader}: ${url}`, { url, downloader });
-  const options = { fetchLogPrelude: [`article downloaded via ${downloader}: ${url}`] };
+  opts?.onPageDownloaded?.(downloader);
+  recordLog("info", "ingest", `Downloaded article via ${downloader}: ${url}`, {
+    url,
+    downloader: downloadChain || downloader,
+  });
+  const options: IngestOptions = {
+    fetchLogPrelude: [
+      `article downloaded via ${downloader}: ${url}${downloadChain ? ` (${downloadChain})` : ""}`,
+    ],
+    imageSources: opts?.imageSources,
+  };
 
   const contentTypeHeader = response.headers.get("content-type");
 
@@ -1263,150 +1339,3 @@ export async function ingestUrl(
 
   return article;
 }
-
-// export async function ingestCurrentPage(
-//   storageClient: Pick<BaseClient, "getFile" | "storeFile"> | null,
-//   html: string,
-//   contentType: string,
-//   url: string | null,
-//   sendMessage: (percent: number | null, message: string | null) => void
-// ) {
-//   sendMessage(0, "start");
-
-//   // const response = await fetch(`${corsProxy}${url}`);
-
-//   const contentTypeHeader = "text/html"; //response.headers.get("content-type")
-
-//   if (!contentTypeHeader) {
-//     throw new Error("cant determine content type");
-//   }
-
-//   // sendMessage(10, "scraping article");
-
-//   var article: Article | null = null;
-
-//   console.log(`contentTypeHeader = ${contentTypeHeader}`);
-
-//   try {
-//     const extension = mime.getExtension(contentTypeHeader);
-//     const mimeType = mime.getType(extension ?? "");
-
-//     // const mimeType = new MIMEType(contentTypeHeader);
-
-//     if (!mimeType || !mimeToExt.hasOwnProperty(mimeType)) {
-//       throw new Error(`Unsupported content type: ${contentTypeHeader}`);
-//     }
-
-//     if (mimeType === "text/html") {
-//       article = await ingestHtml2(storageClient, html, contentTypeHeader, url, sendMessage);
-
-//       // } else if (mimeType.subtype === 'pdf') {
-
-//       //   let [tempLocalPath, checksum] = await storeBinary(mimeType, getReadableStream(response))
-
-//       //   article = await articleFromPdf(checksum, url)
-
-//       //   finalizeFileLocation(tempLocalPath, article)
-
-//       //   // TODO: thumbnail
-
-//       // } else if (mimeType.type === 'image') {
-
-//       //   let [tempLocalPath, checksum] = await storeBinary(mimeType, getReadableStream(response))
-
-//       //   article = articleFromImage(mimeType, checksum, url)
-
-//       //   finalizeFileLocation(tempLocalPath, article)
-
-//       //   createThumbnail([getFilePath(article)], getSaveDirPath(article.slug))
-//     } else {
-//       throw new Error(`No handler for content type ${contentTypeHeader}`);
-//     }
-
-//     article.ingestSource = "url";
-//     article.mimeType = mimeType;
-//   } catch (error) {
-//     console.error(error);
-//     throw new Error("error during ingestion");
-//   }
-
-//   storageClient?.storeFile(
-//     "application/json",
-//     getFilePathMetadata(article.slug),
-//     JSON.stringify(article, null, 2)
-//   );
-
-//   // TODO: dbManager.upsertArticle(article);
-
-//   // if (existingArticleIndex != -1) {
-//   //   db.data.articles[existingArticleIndex] = article;
-//   // } else {
-//   //   // keep the most recent at the top since its easier to read that way
-//   //   db.data.articles.unshift(article);
-//   // }
-
-//   // await db.write();
-
-//   // TODO: await createLocalHtmlList(dbManager);
-
-//   sendMessage(100, `Finished saving: ${article.title.length > 200 ? article.title.substring(0, 200) + '...' : article.title}`);
-
-//   return article;
-// }
-
-// function ingestPlainText(text: string, url: string|null): Article {
-
-//   const title = `txt ${Date.now() + 0}`
-//   const slug = stringToSlug(title)
-
-//   const article: Article = {
-//     slug: slug,
-//     title: title,
-//     url: url,
-//     state: "unread",
-//     publication: null,
-//     author: null,
-//     publishedDate: null,
-//     ingestDate: new Date().toISOString(),
-//     ingestPlatform: `typescript/web (${version})`,
-//     ingestSource: "????",
-//     mimeType: "text/plain",
-//     defaultReadTimeMinutes: 1,  // TODO: set this correctly
-//     progress: 0,
-//   };
-
-//   const content = `<pre>${text}</pre>`
-
-//   // let [article, content] = readabilityToArticle(html, url)
-
-//   const saveDir = "saves/" + article.slug;
-
-//   const rendered = ArticleTemplate({
-//     title: article.title,
-//     byline: article.author || 'unknown author',
-//     published: generateInfoForArticle(article),
-//     readTime: `${article.defaultReadTimeMinutes} minute read`,
-//     content: content,
-//     // metadata: JSON.stringify({ ingestPlatform: version }, null, 2)
-//     // namespace: rootPath,
-
-//   })
-
-//   // const rendered = renderTemplate("article", {
-//   //   title: article.title,
-//   //   byline: article.author,
-//   //   published: generateInfoForArticle(article),
-//   //   readTime: `${article.defaultReadTimeMinutes} minute read`,
-//   //   content: content,
-//   //   metadata: JSON.stringify({ ingestPlatform: version }, null, 2)
-//   //   // namespace: rootPath,
-//   // });
-
-//   if (!fs.existsSync(saveDir)) {
-//     fs.mkdirSync(saveDir, { recursive: true });
-//   }
-
-//   fs.writeFileSync(saveDir + "/index.html", rendered);
-
-//   return article
-// }

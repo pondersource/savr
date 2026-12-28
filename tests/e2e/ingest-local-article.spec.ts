@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, waitForInPage } from "./fixtures";
 import {
   connectToRemoteStorage,
   waitForRemoteStorageSync,
@@ -6,10 +6,10 @@ import {
   deleteArticleFromStorage,
   deleteArticleFromDB,
   disconnectFromRemoteStorage,
-  clearAllArticles,
   getWorkerStorageAddress,
   getContentServerUrl,
   getWorkerToken,
+  emptyWorkerStorage,
   isAppUrl,
 } from "./utils/remotestorage-helper";
 import { loadTestEnv } from "./utils/test-helpers";
@@ -18,8 +18,6 @@ const testEnv = loadTestEnv();
 
 
 test.describe("Local Article Ingestion via RemoteStorage", () => {
-  // Run tests serially to avoid conflicts with shared RemoteStorage state
-  test.describe.configure({ mode: "serial" });
   // These tests involve article ingestion which can take 60+ seconds
   test.setTimeout(120000); // 2 minutes
 
@@ -48,14 +46,12 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
     await page.waitForLoadState("networkidle");
 
     // Connect to RemoteStorage programmatically
-    const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-    await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), token);
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await emptyWorkerStorage(token);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
 
     // Wait for initial sync
     await waitForRemoteStorageSync(page);
-
-    // Clear all articles from RemoteStorage server to ensure clean state between tests
-    await clearAllArticles(page);
   });
 
   test("should verify content server is serving test article", async ({ page }) => {
@@ -98,7 +94,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
 
     // 3. Enter local article URL
     const urlInput = page
-      .locator('input[type="url"], input[placeholder*="url"], .MuiTextField-root input')
+      .locator('.MuiTextField-root input')
       .first();
     const testUrl = `${getContentServerUrl()}/input/test-article-for-local-ingestion/`;
     console.log("2️⃣  Entering URL:", testUrl);
@@ -157,7 +153,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
     await expect(dialog.first()).toBeVisible({ timeout: 5000 });
 
     const urlInput = page
-      .locator('input[type="url"], input[placeholder*="url"], .MuiTextField-root input')
+      .locator('.MuiTextField-root input')
       .first();
     const testUrl = `${getContentServerUrl()}/input/test-article-for-local-ingestion/`;
     await urlInput.fill(testUrl);
@@ -192,8 +188,8 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
 
     // 4. Reconnect to RemoteStorage
     console.log("4️⃣  Reconnecting to RemoteStorage...");
-    const token = getWorkerToken(testEnv.RS_TOKENS, test.info().workerIndex);
-    await connectToRemoteStorage(page, getWorkerStorageAddress(test.info().workerIndex), token);
+    const token = getWorkerToken(testEnv.RS_TOKENS);
+    await connectToRemoteStorage(page, getWorkerStorageAddress(), token);
     await waitForRemoteStorageSync(page);
     console.log("✅ Reconnected to RemoteStorage");
 
@@ -202,7 +198,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
     await page.goto("/");
     await page.waitForLoadState("networkidle");
     // Wait for RemoteStorage to be initialized after page reload
-    await page.waitForFunction(() => !!(window as unknown as { remoteStorage: unknown }).remoteStorage, { timeout: 10000 });
+    await waitForInPage(page, () => !!(window as unknown as { remoteStorage: unknown }).remoteStorage, { timeout: 10000 });
     // Wait for RemoteStorage to sync after page load
     await waitForRemoteStorageSync(page);
     console.log("✅ Navigated back to home");
@@ -246,7 +242,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
     await expect(dialog.first()).toBeVisible({ timeout: 5000 });
 
     const urlInput = page
-      .locator('input[type="url"], input[placeholder*="url"], .MuiTextField-root input')
+      .locator('.MuiTextField-root input')
       .first();
     const testUrl = `${getContentServerUrl()}/input/test-article-for-local-ingestion/`;
     await urlInput.fill(testUrl);
@@ -355,7 +351,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
     await expect(dialog.first()).toBeVisible({ timeout: 5000 });
 
     const urlInput = page
-      .locator('input[type="url"], input[placeholder*="url"], .MuiTextField-root input')
+      .locator('.MuiTextField-root input')
       .first();
     const testUrl = `${getContentServerUrl()}/input/test-article-for-local-ingestion/`;
     await urlInput.fill(testUrl);
@@ -401,7 +397,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
     await expect(dialog.first()).toBeVisible({ timeout: 5000 });
 
     const urlInput = page
-      .locator('input[type="url"], input[placeholder*="url"], .MuiTextField-root input')
+      .locator('.MuiTextField-root input')
       .first();
     const testUrl = `${getContentServerUrl()}/input/test-article-for-local-ingestion/`;
     await urlInput.fill(testUrl);
@@ -462,7 +458,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
     await expect(dialog.first()).toBeVisible({ timeout: 5000 });
 
     const urlInput = page
-      .locator('input[type="url"], input[placeholder*="url"], .MuiTextField-root input')
+      .locator('.MuiTextField-root input')
       .first();
     const testUrl = `${getContentServerUrl()}/input/test-article-for-local-ingestion/`;
     await urlInput.fill(testUrl);
@@ -534,7 +530,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
     await expect(dialog.first()).toBeVisible({ timeout: 5000 });
 
     const urlInput = page
-      .locator('input[type="url"], input[placeholder*="url"], .MuiTextField-root input')
+      .locator('.MuiTextField-root input')
       .first();
     const testUrl = `${getContentServerUrl()}/input/test-article-for-local-ingestion/`;
     await urlInput.fill(testUrl);
@@ -653,7 +649,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
 
     // 3. Enter local PDF URL
     const urlInput = page
-      .locator('input[type="url"], input[placeholder*="url"], .MuiTextField-root input')
+      .locator('.MuiTextField-root input')
       .first();
     const testUrl = `${getContentServerUrl()}/input/sample-invoice-pdf/invoicesample.pdf`;
     console.log("2️⃣  Entering URL:", testUrl);
@@ -743,7 +739,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
 
     // 3. Enter local markdown URL
     const urlInput = page
-      .locator('input[type="url"], input[placeholder*="url"], .MuiTextField-root input')
+      .locator('.MuiTextField-root input')
       .first();
     const testUrl = `${getContentServerUrl()}/input/sample-markdown/README.md`;
     console.log("2️⃣  Entering URL:", testUrl);
@@ -815,7 +811,7 @@ test.describe("Local Article Ingestion via RemoteStorage", () => {
 
     // 3. Enter local image URL
     const urlInput = page
-      .locator('input[type="url"], input[placeholder*="url"], .MuiTextField-root input')
+      .locator('.MuiTextField-root input')
       .first();
     const testUrl = `${getContentServerUrl()}/input/sample-image/header-transparent.png`;
     console.log("2️⃣  Entering URL:", testUrl);

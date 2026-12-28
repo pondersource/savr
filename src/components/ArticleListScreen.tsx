@@ -46,6 +46,8 @@ import { db } from "~/utils/db";
 import { ingestUrl, ingestHtml, ingestRaw, type IngestOptions } from "../../lib/src/ingestion";
 import {
   createExtensionImageSource,
+  detectExtension,
+  extensionFetchSources,
   extensionFromMessageEvent,
   externalCaptureSource,
   type ExtensionInfo,
@@ -77,8 +79,14 @@ import { shareArticle } from "~/utils/share";
 import FailureReportDialog from "./FailureReportDialog";
 import { useTranslation } from "react-i18next";
 import ProxyHealthBanner from "./ProxyHealthBanner";
+import {
+  classifyDelivery,
+  deliveryPrompt,
+  type DeliveryOutcome,
+  type DeliveryPrompt,
+} from "~/utils/net/delivery";
 
-import { keyframes } from "@mui/system";
+import { keyframes } from "@mui/material/styles";
 
 // Payload delivered by a site-specific bookmarklet via postMessage({action:"savr-raw", ...}).
 type RawIngestPayload = {
@@ -88,6 +96,28 @@ type RawIngestPayload = {
   author?: string | null;
   url?: string | null;
 };
+
+/**
+ * A page delivered by another site, held until the user confirms the save
+ * (#150). The extension's deliveries never need this.
+ */
+type AskedDelivery = DeliveryPrompt & (
+  | { kind: "html"; html: string; url: string }
+  | { kind: "raw"; payload: RawIngestPayload }
+);
+
+function htmlTitle(html: string): string {
+  return new DOMParser().parseFromString(html, "text/html").title;
+}
+
+/** Drop the delivery query params so a reload doesn't wait for a page again. */
+function clearDeliveryParams(): void {
+  const params = new URLSearchParams(window.location.search);
+  params.delete("bookmarklet");
+  params.delete("rawIngest");
+  const search = params.toString();
+  window.history.replaceState({}, "", search ? `?${search}` : window.location.pathname);
+}
 
 /**
  * Announce that this page is ready to receive an externally delivered payload
@@ -300,7 +330,7 @@ function ArticleItem({ article }: { article: Article }) {
           </Typography>
         }
         secondary={
-          <Typography variant="caption" color="text.secondary">
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
             {contentExists
               ? article.mimeType === "application/pdf"
                 ? t("list.pdfDocument")
@@ -368,6 +398,20 @@ export default function ArticleListScreen() {
 
   const [dialogVisible, setDialogVisible] = useState(false);
   const urlFieldRef = useRef<HTMLInputElement>(null);
+  // The browser extension, when its app bridge is in this tab: a URL save then
+  // downloads the page and images through it first, so it works with no proxy.
+  // Probed when the dialog opens so the answer is ready by the time Save is hit.
+  const [extension, setExtension] = useState<ExtensionInfo | null>(null);
+  useEffect(() => {
+    if (!dialogVisible) return;
+    let cancelled = false;
+    void detectExtension().then((info) => {
+      if (!cancelled) setExtension(info);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dialogVisible]);
   // Bookmarklet messages that arrive before the RS client is ready are queued here
   // and processed once client becomes non-null (see bookmarklet useEffect below).
   const pendingBookmarkletMsg = useRef<{
@@ -379,6 +423,46 @@ export default function ArticleListScreen() {
   const pendingRawMsg = useRef<{ payload: RawIngestPayload; extension: ExtensionInfo | null } | null>(
     null
   );
+  // A delivery from another site waits here until the user answers the save
+  // prompt. A tab offers at most one: once asked, further messages are ignored.
+  const [url, setUrl] = useState<string>("");
+  const [askedDelivery, setAskedDelivery] = useState<AskedDelivery | null>(null);
+  const deliveryOffered = useRef(false);
+  // Bumped on "Save" so the delivery effects re-run and drain the queued payload.
+  const [confirmCount, setConfirmCount] = useState(0);
+
+  // Focus Cancel, not Save, when the prompt appears: a page can open this tab
+  // from a key press and ask the user to keep holding Enter. autoFocus covers
+  // a dialog that opens with the prompt; when the dialog is already open its
+  // focus trap keeps focus on the dialog itself, so focus Cancel here too.
+  const declineButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (askedDelivery) declineButtonRef.current?.focus();
+  }, [askedDelivery]);
+
+  // The page whose delivery was offered, told once how its save ended.
+  const deliveryReplyTo = useRef<{ window: Window; origin: string } | null>(null);
+  const tellDeliverer = useCallback((outcome: DeliveryOutcome) => {
+    const to = deliveryReplyTo.current;
+    if (!to) return;
+    deliveryReplyTo.current = null;
+    try {
+      to.window.postMessage({ action: outcome }, to.origin);
+    } catch (error) {
+      console.warn("Could not tell the delivering page the outcome:", error);
+    }
+  }, []);
+
+  // Put a delivery from another site to the user. The dialog is reopened in
+  // case they dismissed it while waiting, so the prompt never sits hidden
+  // until they next press "+".
+  const offerDelivery = useCallback((delivery: AskedDelivery, shownUrl: string, from: MessageEvent) => {
+    deliveryOffered.current = true;
+    deliveryReplyTo.current = from.source ? { window: from.source as Window, origin: from.origin } : null;
+    setUrl(shownUrl);
+    setAskedDelivery(delivery);
+    setDialogVisible(true);
+  }, []);
 
   const articles = useLiveQuery(() => {
     console.log("useLiveQuery triggered - fetching articles from IndexedDB");
@@ -421,7 +505,6 @@ export default function ArticleListScreen() {
   const [query, setQuery] = useState<string>("");
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const searchFieldRef = useRef<HTMLInputElement>(null);
-  const [url, setUrl] = useState<string>("");
   const [ingestPercent, setIngestPercent] = useState<number>(0);
   const [ingestStatus, setIngestStatus] = useState<string | null>(null);
 
@@ -521,11 +604,14 @@ export default function ArticleListScreen() {
       return;
     }
 
-    const decodedUrl = decodeURIComponent(bookmarklet);
-    setUrl(decodedUrl);
-    setDialogVisible(true);
-    setIngestStatus(t("list.waitingForPageLoad"));
-    setIngestPercent(0);
+    // Once a delivery is offered the dialog belongs to it; a re-run (the client
+    // arriving, or the user confirming) must not reset what it shows.
+    if (!deliveryOffered.current) {
+      setUrl(decodeURIComponent(bookmarklet));
+      setDialogVisible(true);
+      setIngestStatus(t("list.waitingForPageLoad"));
+      setIngestPercent(0);
+    }
 
     // Ingest a bookmarklet HTML payload. Extracted so it can be called both from the
     // message handler (normal path) and from the pending-queue drain (when client was
@@ -549,6 +635,7 @@ export default function ArticleListScreen() {
       );
 
       await db.articles.put(article);
+      tellDeliverer("savr-saved");
       trackCapture(externalCaptureSource("html", extension));
       setIngestStatus(t("list.syncingToRemoteStorage"));
       try {
@@ -588,6 +675,8 @@ export default function ArticleListScreen() {
       processMessage(html, msgUrl, extension);
       return;
     }
+    // Asked already: a confirmed payload is drained above once the client exists.
+    if (deliveryOffered.current) return;
 
     let ingesting = false;
 
@@ -597,12 +686,24 @@ export default function ArticleListScreen() {
     announceSavrReady();
 
     const handler = async (event: MessageEvent) => {
-      // Reject messages from sandboxed iframes and file:// pages.
-      if (!event.origin || event.origin === "null") return;
-
-      if (event.data.action === "savr-html") {
-        if (ingesting) return;
+      if (event.data?.action === "savr-html") {
+        // A page may only save its own URL, and only once the user agrees;
+        // sandboxed and file:// senders are refused (GHSA-cwwx-38cm-37px, #150).
+        const trust = classifyDelivery(event);
+        if (trust === "rejected") return;
+        if (ingesting || deliveryOffered.current) return;
         window.clearInterval(readyPing);
+
+        if (trust === "ask") {
+          const html: string = event.data.html ?? "";
+          const url: string = event.data.url;
+          offerDelivery(
+            { kind: "html", html, url, ...deliveryPrompt(event.origin, htmlTitle(html), url) },
+            url,
+            event
+          );
+          return;
+        }
 
         if (!client) {
           // RS client not ready yet — queue the payload and bail. The effect will
@@ -631,7 +732,7 @@ export default function ArticleListScreen() {
       window.clearInterval(readyPing);
       window.removeEventListener("message", handler);
     };
-  }, [client, remoteStorage, waitForSyncThenClose, t, navigate]);
+  }, [client, remoteStorage, waitForSyncThenClose, t, navigate, confirmCount, offerDelivery, tellDeliverer]);
 
   // Raw-ingest flow (savr-raw). A site-specific bookmarklet does its own extraction
   // (e.g. scraping a YouTube transcript that Savr cannot fetch or that Readability
@@ -647,9 +748,11 @@ export default function ArticleListScreen() {
       return;
     }
 
-    setDialogVisible(true);
-    setIngestStatus(t("list.waitingForContent"));
-    setIngestPercent(0);
+    if (!deliveryOffered.current) {
+      setDialogVisible(true);
+      setIngestStatus(t("list.waitingForContent"));
+      setIngestPercent(0);
+    }
 
     const processRawMessage = async (payload: RawIngestPayload, extension: ExtensionInfo | null) => {
       setUrl(payload.title || payload.url || t("list.rawContent"));
@@ -675,6 +778,7 @@ export default function ArticleListScreen() {
       );
 
       await db.articles.put(article);
+      tellDeliverer("savr-saved");
       trackCapture(externalCaptureSource("raw", extension));
       setIngestStatus(t("list.syncingToRemoteStorage"));
       try {
@@ -707,18 +811,20 @@ export default function ArticleListScreen() {
       processRawMessage(payload, extension);
       return;
     }
+    if (deliveryOffered.current) return;
 
     let ingesting = false;
 
-    // The YouTube transcript bookmarklet waits for readiness on its opener; the
+    // The bookmarklet (on YouTube) waits for readiness on its opener; the
     // extension's bridge waits on this window (see announceSavrReady).
     const readyPing = window.setInterval(announceSavrReady, 250);
     announceSavrReady();
 
     const handler = async (event: MessageEvent) => {
-      if (!event.origin || event.origin === "null") return;
       if (event.data?.action !== "savr-raw") return;
-      if (ingesting) return;
+      const trust = classifyDelivery(event);
+      if (trust === "rejected") return;
+      if (ingesting || deliveryOffered.current) return;
 
       const payload: RawIngestPayload = {
         content: event.data.content ?? "",
@@ -731,6 +837,12 @@ export default function ArticleListScreen() {
       if (!payload.content.trim()) return;
 
       window.clearInterval(readyPing);
+
+      if (trust === "ask") {
+        const prompt = deliveryPrompt(event.origin, payload.title, payload.url ?? "");
+        offerDelivery({ kind: "raw", payload, ...prompt }, prompt.title, event);
+        return;
+      }
 
       if (!client) {
         // RS client not ready yet — queue and bail; the effect re-runs when
@@ -754,7 +866,28 @@ export default function ArticleListScreen() {
       window.clearInterval(readyPing);
       window.removeEventListener("message", handler);
     };
-  }, [client, remoteStorage, waitForSyncThenClose, navigate, t]);
+  }, [client, remoteStorage, waitForSyncThenClose, navigate, t, confirmCount, offerDelivery, tellDeliverer]);
+
+  // The user's answer to the save prompt for a delivery from another site.
+  const confirmDelivery = useCallback(() => {
+    if (!askedDelivery) return;
+    if (askedDelivery.kind === "html") {
+      pendingBookmarkletMsg.current = { html: askedDelivery.html, url: askedDelivery.url, extension: null };
+    } else {
+      pendingRawMsg.current = { payload: askedDelivery.payload, extension: null };
+    }
+    setAskedDelivery(null);
+    setConfirmCount((n) => n + 1);
+  }, [askedDelivery]);
+
+  const declineDelivery = useCallback(() => {
+    setAskedDelivery(null);
+    setDialogVisible(false);
+    setIngestStatus(null);
+    setUrl("");
+    clearDeliveryParams();
+    tellDeliverer("savr-cancelled");
+  }, [tellDeliverer]);
 
   const saveUrl = useCallback(
     async (afterExternalSave: AfterExternalSaveAction = AFTER_EXTERNAL_SAVE_ACTIONS.SHOW_LIST) => {
@@ -771,9 +904,12 @@ export default function ArticleListScreen() {
       // an article-load problem and must not be filed as one.
       let ingestSucceeded = false;
       try {
+        // Usually settled already (probed when the dialog opened); a
+        // ?saveUrl= auto-submit may still be waiting on it.
+        const extensionInfo = await detectExtension();
+        let pageDownloader = "";
         const article = await ingestUrl(
           client,
-          // corsProxy,
           targetUrl,
           (percent: number | null, message: string | null) => {
             if (percent !== null) {
@@ -781,12 +917,18 @@ export default function ArticleListScreen() {
               setIngestPercent(percent);
             }
           },
+          {
+            ...extensionFetchSources(extensionInfo),
+            onPageDownloaded: (source) => {
+              pageDownloader = source;
+            },
+          },
         );
         ingestSucceeded = true;
 
         console.log("About to save article to IndexedDB:", article);
         await db.articles.put(article);
-        trackCapture("url");
+        trackCapture(pageDownloader.startsWith("extension") ? "url-extension" : "url");
         console.log("Article saved to IndexedDB successfully");
 
         // Verify the article was actually saved
@@ -986,13 +1128,15 @@ export default function ArticleListScreen() {
               size="small"
               fullWidth
               sx={{ maxWidth: 480 }}
-              InputProps={{
-                startAdornment: <SearchIcon sx={{ mr: 1, color: "text.secondary" }} />,
-                endAdornment: (
-                  <IconButton size="small" onClick={closeSearch} aria-label={t("list.closeSearch")}>
-                    <CloseIcon fontSize="small" />
-                  </IconButton>
-                ),
+              slotProps={{
+                input: {
+                  startAdornment: <SearchIcon sx={{ mr: 1, color: "text.secondary" }} />,
+                  endAdornment: (
+                    <IconButton size="small" onClick={closeSearch} aria-label={t("list.closeSearch")}>
+                      <CloseIcon fontSize="small" />
+                    </IconButton>
+                  ),
+                },
               }}
             />
           ) : (
@@ -1097,7 +1241,13 @@ export default function ArticleListScreen() {
         <ProxyHealthBanner />
         {/* Article count and reading time info */}
         {filteredArticles.length > 0 && (
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1, textAlign: "center" }}>
+          <Typography
+            variant="body2"
+            sx={{
+              color: "text.secondary",
+              mb: 1,
+              textAlign: "center",
+            }}>
             {filter === "unread" ? (
               unreadCount !== undefined && unreadWordCountSum !== undefined ? (
                 <>
@@ -1143,7 +1293,7 @@ export default function ArticleListScreen() {
               textAlign: "center",
             }}
           >
-            <Typography variant="body1" color="text.secondary" gutterBottom>
+            <Typography variant="body1" gutterBottom sx={{ color: "text.secondary" }}>
               {filter === "unread" ? t("list.emptySaves") : t("list.emptyArchived")}
             </Typography>
 
@@ -1169,80 +1319,105 @@ export default function ArticleListScreen() {
       </Container>
 
       {/* Add Article Dialog */}
-      <Dialog open={dialogVisible} onClose={() => setDialogVisible(false)} maxWidth="sm" fullWidth>
+      <Dialog
+        open={dialogVisible}
+        onClose={() => (askedDelivery ? declineDelivery() : setDialogVisible(false))}
+        maxWidth="sm"
+        fullWidth
+      >
         <DialogTitle>{t("list.addArticle")}</DialogTitle>
-        <DialogContent>
-          {!getCorsProxyValue() && (
-            <Typography variant="body2" color="text.secondary">
-              {t("list.directCaptureHint")}
-            </Typography>
-          )}
-          <TextField
-            inputRef={urlFieldRef}
-            label={t("list.url")}
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            fullWidth
-            margin="normal"
-            autoFocus
-            disabled={ingestStatus !== null}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && url.trim() && ingestStatus === null) {
-                e.preventDefault();
-                saveUrl();
-              }
-            }}
-          />
-
-          {ingestPercent > 0 && (
-            <Box sx={{ mt: 2 }}>
-              <Typography variant="body2" color="text.secondary" gutterBottom>
-                {ingestStatus}
+        {askedDelivery ? (
+          <>
+            <DialogContent data-testid="delivery-confirm">
+              <Typography sx={{ overflowWrap: "anywhere" }}>
+                {t("list.confirmDelivery", { title: askedDelivery.title, site: askedDelivery.site })}
               </Typography>
-              <LinearProgress variant="determinate" value={ingestPercent} />
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => { setDialogVisible(false); navigate({ to: "/submit" }); }}>
-            {t("list.advanced")}
-          </Button>
-          <Box sx={{ flexGrow: 1 }} />
-          {articles && articles.length > 0 && (
-            <Button onClick={() => setDialogVisible(false)}>{t("list.cancel")}</Button>
-          )}
-          <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 2 }}>
-            {articles && articles.length === 0 && (
-              <Typography
-                variant="h6"
-                sx={{
-                  color: "primary.main",
-                  fontWeight: "bold",
-                }}
-              >
-                {t("list.clickHere")}
-              </Typography>
-            )}
-            {articles && articles.length === 0 && (
-              <ArrowForward
-                sx={{
-                  color: "primary.main",
-                  fontSize: 32,
-                  animation: `${pulse} 1.5s infinite`,
-                  // transform: "rotate(90deg)",
-                  marginRight: 2,
+            </DialogContent>
+            <DialogActions>
+              <Button data-testid="delivery-confirm-cancel" onClick={declineDelivery} ref={declineButtonRef} autoFocus>
+                {t("list.cancel")}
+              </Button>
+              <Button data-testid="delivery-confirm-save" variant="contained" onClick={confirmDelivery}>
+                {t("list.save")}
+              </Button>
+            </DialogActions>
+          </>
+        ) : (
+          <>
+            <DialogContent>
+              {!getCorsProxyValue() && (
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  {extension ? t("list.extensionCaptureHint") : t("list.directCaptureHint")}
+                </Typography>
+              )}
+              <TextField
+                inputRef={urlFieldRef}
+                label={t("list.url")}
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                fullWidth
+                margin="normal"
+                autoFocus
+                disabled={ingestStatus !== null}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && url.trim() && ingestStatus === null) {
+                    e.preventDefault();
+                    saveUrl();
+                  }
                 }}
               />
-            )}
-            <Button
-              onClick={() => saveUrl()}
-              variant="contained"
-              disabled={ingestStatus !== null || !url.trim()}
-            >
-              {t("list.save")}
-            </Button>
-          </div>
-        </DialogActions>
+
+              {ingestPercent > 0 && (
+                <Box sx={{ mt: 2 }}>
+                  <Typography variant="body2" gutterBottom sx={{ color: "text.secondary" }}>
+                    {ingestStatus}
+                  </Typography>
+                  <LinearProgress variant="determinate" value={ingestPercent} />
+                </Box>
+              )}
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => { setDialogVisible(false); navigate({ to: "/submit" }); }}>
+                {t("list.advanced")}
+              </Button>
+              <Box sx={{ flexGrow: 1 }} />
+              {articles && articles.length > 0 && (
+                <Button onClick={() => setDialogVisible(false)}>{t("list.cancel")}</Button>
+              )}
+              <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 2 }}>
+                {articles && articles.length === 0 && (
+                  <Typography
+                    variant="h6"
+                    sx={{
+                      color: "primary.main",
+                      fontWeight: "bold",
+                    }}
+                  >
+                    {t("list.clickHere")}
+                  </Typography>
+                )}
+                {articles && articles.length === 0 && (
+                  <ArrowForward
+                    sx={{
+                      color: "primary.main",
+                      fontSize: 32,
+                      animation: `${pulse} 1.5s infinite`,
+                      // transform: "rotate(90deg)",
+                      marginRight: 2,
+                    }}
+                  />
+                )}
+                <Button
+                  onClick={() => saveUrl()}
+                  variant="contained"
+                  disabled={ingestStatus !== null || !url.trim()}
+                >
+                  {t("list.save")}
+                </Button>
+              </div>
+            </DialogActions>
+          </>
+        )}
       </Dialog>
 
       {/* Failure report offer (only rendered on a failed URL capture) */}
