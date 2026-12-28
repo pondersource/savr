@@ -174,6 +174,7 @@ function initRemote() {
     remoteStorage.setApiKeys({
       googledrive: environmentConfig.apiKeys.googleDrive,
       dropbox: environmentConfig.apiKeys.dropbox,
+      onedrive: environmentConfig.apiKeys.oneDrive,
     });
     configureProviderRedirects(remoteStorage);
 
