@@ -32,8 +32,9 @@ export function buildContentSecurityPolicy(env: Env): string {
     // Everything below stays open on purpose: none of it can run script in
     // Savr's origin, and allowlists would only break future features.
     // remoteStorage servers, CORS proxies and LLM endpoints are user-configured,
-    // so this can't be an allowlist; http: covers local model servers.
-    ["connect-src", ["'self'", "https:", "http:", "data:", "blob:"]],
+    // so this can't be an allowlist; http: covers local model servers, and wss:
+    // the WebSocket on which a Solid server tells about changes.
+    ["connect-src", ["'self'", "https:", "http:", "wss:", "data:", "blob:"]],
     // Saved images are data: URLs; image and PDF articles are blob: URLs; the
     // "original" view can still reference remote images.
     ["img-src", ["'self'", "data:", "blob:", "https:", "http:"]],

@@ -305,7 +305,7 @@ The policy is a `<meta http-equiv="Content-Security-Policy">` tag that `vite bui
 | --- | --- | --- |
 | `default-src` | `'self'` | Anything not listed below |
 | `script-src` | `'self'` (+ the GoatCounter script origin when `VITE_GOATCOUNTER_URL` is set) | The point of the policy |
-| `connect-src` | `'self' https: http: data: blob:` | remoteStorage servers, CORS proxies and LLM endpoints are user-configured, so this can't be an allowlist; `http:` covers local model servers |
+| `connect-src` | `'self' https: http: wss: data: blob:` | remoteStorage servers, CORS proxies and LLM endpoints are user-configured, so this can't be an allowlist; `http:` covers local model servers, `wss:` the live change notifications of Solid servers |
 | `img-src`, `media-src` | `'self' data: blob: https: http:` | Saved images are `data:` URLs; image and PDF articles are `blob:` URLs |
 | `style-src` | `'self' 'unsafe-inline' https:` | MUI injects `<style>` elements at runtime; Google Fonts and an article's own stylesheets |
 | `font-src` | `'self' data: https:` | Google Fonts and an article's own fonts |
