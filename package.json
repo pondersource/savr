@@ -55,7 +55,7 @@
     "react-dom": "^19.0.0",
     "react-i18next": "^18.0.3",
     "react-markdown": "^10.1.0",
-    "remotestorage-widget": "file:vendor/remotestorage-widget-1.8.2-pondersource.6-atomic.1.tgz",
+    "remotestorage-widget": "file:vendor/remotestorage-widget-1.8.2-pondersource.7.tgz",
     "remotestoragejs": "file:vendor/remotestoragejs-2.0.0-beta.10-pondersource.15.tgz",
     "showdown": "^2.1.0",
     "uri-js": "^4.4.1",
